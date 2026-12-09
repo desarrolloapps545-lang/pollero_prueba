@@ -148,10 +148,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
-    // ===== PRODUCTOS POR PROVEEDOR =====
+    // ===== PRODUCTOS POR PROVEEDOR Y FECHA =====
 
-    selectProveedor.addEventListener('change', async () => {
+    async function cargarInventarioParaFactura() {
         const proveedor = selectProveedor.value;
+        const fecha = inputFecha.value;
+        
         selectItemProducto.innerHTML = '<option value="">Seleccione un producto</option>';
         spanPesoDisp.textContent = '-';
         spanBultosDisp.textContent = '-';
@@ -160,13 +162,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         inputPrecio.value = '';
         inventarioDisponible = {};
 
-        if (!proveedor) return;
+        if (!proveedor || !fecha) return;
 
         try {
             const { data, error } = await window.supabaseClient
                 .from('inventario')
                 .select('producto, peso, cantidad, bultos')
-                .eq('proveedor', proveedor);
+                .eq('proveedor', proveedor)
+                .eq('fecha', fecha);
 
             if (error) throw error;
 
@@ -196,10 +199,23 @@ document.addEventListener('DOMContentLoaded', async () => {
                 selectItemProducto.appendChild(opt);
             });
         } catch (error) {
-            console.error('Error cargando productos:', error);
-            mostrarError('Error al cargar productos');
+            console.error('Error cargando inventario:', error);
+            mostrarError('Error al cargar inventario');
         }
+    }
+
+    selectProveedor.addEventListener('change', () => {
+        // Solo limpiar, no cargar hasta que se seleccione fecha
+        selectItemProducto.innerHTML = '<option value="">Seleccione un producto</option>';
+        spanPesoDisp.textContent = '-';
+        spanBultosDisp.textContent = '-';
+        inputPesoVender.value = '';
+        inputBultosVender.value = '';
+        inputPrecio.value = '';
+        inventarioDisponible = {};
     });
+
+    inputFecha.addEventListener('change', cargarInventarioParaFactura);
 
     selectItemProducto.addEventListener('change', () => {
         const producto = selectItemProducto.value;

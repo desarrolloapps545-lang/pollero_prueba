@@ -542,18 +542,29 @@ document.addEventListener('DOMContentLoaded', async () => {
                         .eq('id', produccionEntradaSeleccionada.id);
                 }
                 // No mostrar mensaje aquí (lo hace registrarSalida)
-                // No resetear form ni cambiar tipo
+                // Limpiar form completamente al registrar salida
+                form.reset();
                 produccionEntradaSeleccionada = null;
                 const infoDiv = document.getElementById('infoEntradaSeleccionada');
                 if (infoDiv) infoDiv.style.display = 'none';
                 PRODUCTOS.forEach(p => {
                     const pesoInput = document.getElementById(`peso${p}`);
-                    if (pesoInput) pesoInput.readOnly = false;
                     const cantidadInput = document.getElementById(`cantidad${p}`);
-                    if (cantidadInput) { cantidadInput.readOnly = false; cantidadInput.value = ''; }
                     const bultoInput = document.getElementById(`bultos${p}`);
+                    const porcInput = document.getElementById(`porc${p}`);
+                    if (pesoInput) { pesoInput.readOnly = false; pesoInput.value = ''; }
+                    if (cantidadInput) { cantidadInput.readOnly = false; cantidadInput.value = ''; }
                     if (bultoInput) bultoInput.value = '';
+                    if (porcInput) porcInput.value = '';
                 });
+                if (precioPollo) precioPollo.value = '';
+                if (pesoTotalPollo) pesoTotalPollo.value = '';
+                if (cantPollo) cantPollo.value = '';
+                if (totalPollo) { totalPollo.value = ''; totalPollo.removeAttribute('data-valor'); }
+                if (totalPesoProductos) totalPesoProductos.value = '';
+                if (merma) merma.value = '';
+                if (totalBultos) totalBultos.value = '';
+                if (document.getElementById('porcTotalMarinado')) document.getElementById('porcTotalMarinado').value = '';
                 calcResumen();
             } else {
                 await registrarEntrada({
