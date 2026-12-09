@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Pollero - Kardex</title>
+    <link rel="stylesheet" href="estilos/responsivo.css">
+</head>
+<body>
+    <div class="dashboard-container">
+        <header class="dashboard-header">
+            <div class="header-left"><h1>🐔 Pollero</h1></div>
+            <div class="header-right">
+                <div class="user-info">
+                    <span id="userName">Usuario</span>
+                    <button id="logoutBtn" class="btn btn-secondary btn-sm">Cerrar Sesión</button>
+                </div>
+            </div>
+        </header>
+
+        <aside class="sidebar" aria-label="Navegación principal">
+            <div class="sidebar-header"><h1>🐔 Pollero</h1></div>
+            <nav class="sidebar-nav">
+                <a href="dashboard.html" class="sidebar-nav-item" data-page="dashboard"><span class="sidebar-nav-icon">🏠</span><span>Inicio</span></a>
+                <a href="usuarios.html" class="sidebar-nav-item" data-page="usuarios"><span class="sidebar-nav-icon">👥</span><span>Usuarios</span></a>
+                <a href="produccion.html" class="sidebar-nav-item" data-page="produccion"><span class="sidebar-nav-icon">🏭</span><span>Producción</span></a>
+                <a href="facturacion.html" class="sidebar-nav-item" data-page="facturacion"><span class="sidebar-nav-icon">💰</span><span>Facturación</span></a>
+                <a href="kardex.html" class="sidebar-nav-item active" data-page="kardex"><span class="sidebar-nav-icon">📋</span><span>Kardex</span></a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="sidebar-user">
+                    <div class="sidebar-user-info">
+                        <div class="sidebar-user-name" id="sidebarUserName">Usuario</div>
+                    </div>
+                    <button id="sidebarLogoutBtn" class="btn btn-secondary btn-sm" style="width: 100%; margin-top: 0.5rem;">Cerrar Sesión</button>
+                </div>
+            </div>
+        </aside>
+
+        <main class="dashboard-main">
+            <div class="dashboard-content">
+                <div class="under-construction">
+                    <div class="construction-icon">🚧</div>
+                    <h2>📋 Kardex</h2>
+                    <p class="construction-text">En construcción...</p>
+                    <div class="construction-details">
+                        <span>👷‍♂️ Construyendo el módulo de kardex</span>
+                        <span>🔨 Próximamente: movimientos, stock, reportes</span>
+                        <span>⚙️ Trazabilidad completa de inventario</span>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <nav class="bottom-nav" aria-label="Navegación principal">
+            <a href="dashboard.html" class="nav-item" data-page="dashboard"><span class="nav-icon">🏠</span><span class="nav-label">Inicio</span></a>
+            <a href="usuarios.html" class="nav-item" data-page="usuarios"><span class="nav-icon">👥</span><span class="nav-label">Usuarios</span></a>
+            <a href="produccion.html" class="nav-item" data-page="produccion"><span class="nav-icon">🏭</span><span class="nav-label">Producción</span></a>
+            <a href="facturacion.html" class="nav-item" data-page="facturacion"><span class="nav-icon">💰</span><span class="nav-label">Facturación</span></a>
+            <a href="kardex.html" class="nav-item" data-page="kardex"><span class="nav-icon">📋</span><span class="nav-label">Kardex</span></a>
+        </nav>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="funciones/coneccion.js"></script>
+    <script src="funciones/verificacion.js"></script>
+</body>
+</html>

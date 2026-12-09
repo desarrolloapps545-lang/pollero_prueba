@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Pollero - Usuarios</title>
+    <link rel="stylesheet" href="estilos/responsivo.css">
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Mobile Header -->
+        <header class="dashboard-header">
+            <div class="header-left">
+                <h1>🐔 Pollero</h1>
+            </div>
+            <div class="header-right">
+                <div class="user-info">
+                    <span id="userName">Usuario</span>
+                    <button id="logoutBtn" class="btn btn-secondary btn-sm">Cerrar Sesión</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Desktop Sidebar -->
+        <aside class="sidebar" aria-label="Navegación principal">
+            <div class="sidebar-header">
+                <h1>🐔 Pollero</h1>
+            </div>
+            <nav class="sidebar-nav">
+                <a href="dashboard.html" class="sidebar-nav-item" data-page="dashboard">
+                    <span class="sidebar-nav-icon">🏠</span>
+                    <span>Inicio</span>
+                </a>
+                <a href="usuarios.html" class="sidebar-nav-item active" data-page="usuarios">
+                    <span class="sidebar-nav-icon">👥</span>
+                    <span>Usuarios</span>
+                </a>
+                <a href="produccion.html" class="sidebar-nav-item" data-page="produccion">
+                    <span class="sidebar-nav-icon">🏭</span>
+                    <span>Producción</span>
+                </a>
+                <a href="inventario.html" class="sidebar-nav-item" data-page="inventario">
+                    <span class="sidebar-nav-icon">📦</span>
+                    <span>Inventario</span>
+                </a>
+                <a href="facturacion.html" class="sidebar-nav-item" data-page="facturacion">
+                    <span class="sidebar-nav-icon">💰</span>
+                    <span>Facturación</span>
+                </a>
+                <a href="kardex.html" class="sidebar-nav-item" data-page="kardex">
+                    <span class="sidebar-nav-icon">📋</span>
+                    <span>Kardex</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="sidebar-user">
+                    <div class="sidebar-user-info">
+                        <div class="sidebar-user-name" id="sidebarUserName">Usuario</div>
+                        <div class="sidebar-user-role" id="sidebarUserRol">Rol</div>
+                    </div>
+                    <button id="sidebarLogoutBtn" class="btn btn-secondary btn-sm" style="width: 100%; margin-top: 0.5rem;">Cerrar Sesión</button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="dashboard-main">
+            <div class="dashboard-content">
+                <div class="page-header">
+                    <h2>👥 Usuarios</h2>
+                    <div class="header-actions">
+                        <button id="btnNuevoUsuario" class="btn btn-primary btn-sm">+ Nuevo Usuario</button>
+                    </div>
+                </div>
+                
+                <!-- Filtros -->
+                <div class="filters-bar">
+                    <div class="search-box">
+                        <input type="text" id="searchUsuarios" placeholder="Buscar usuarios..." class="search-input">
+                    </div>
+                    <div class="filter-row">
+                        <div class="filter-box">
+                            <select id="filterRol" class="filter-select">
+                                <option value="">Todos los roles</option>
+                                <option value="Administrador">Administrador</option>
+                                <option value="Usuario">Usuario</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- MOBILE: Cards View -->
+                <div class="data-cards" id="cardsUsuarios" role="list">
+                    <!-- Se llena dinámicamente con JS -->
+                </div>
+                
+                <!-- DESKTOP: Table View -->
+                <div class="data-table-wrapper" id="tableUsuarios" role="region" aria-label="Tabla de usuarios">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Nombre</th>
+                                <th>Correo</th>
+                                <th>Rol</th>
+                                <th>Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbodyUsuarios">
+                            <!-- Se llena dinámicamente -->
+                        </tbody>
+                    </table>
+                </div>
+                
+                <!-- Paginación -->
+                <div class="pagination" id="paginationUsuarios" aria-label="Paginación">
+                    <!-- Se genera dinámicamente -->
+                </div>
+            </div>
+        </main>
+
+        <!-- Mobile Bottom Navigation -->
+        <nav class="bottom-nav" aria-label="Navegación principal">
+            <a href="dashboard.html" class="nav-item" data-page="dashboard">
+                <span class="nav-icon">🏠</span>
+                <span class="nav-label">Inicio</span>
+            </a>
+            <a href="usuarios.html" class="nav-item active" data-page="usuarios">
+                <span class="nav-icon">👥</span>
+                <span class="nav-label">Usuarios</span>
+            </a>
+            <a href="produccion.html" class="nav-item" data-page="produccion">
+                <span class="nav-icon">🏭</span>
+                <span class="nav-label">Producción</span>
+            </a>
+            <a href="facturacion.html" class="nav-item" data-page="facturacion">
+                <span class="nav-icon">💰</span>
+                <span class="nav-label">Facturación</span>
+            </a>
+            <a href="kardex.html" class="nav-item" data-page="kardex">
+                <span class="nav-icon">📋</span>
+                <span class="nav-label">Kardex</span>
+            </a>
+        </nav>
+    </div>
+
+    <!-- Modal Nuevo/Editar Usuario -->
+    <div id="modalUsuario" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modalTitulo">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="modalTitulo">Nuevo Usuario</h3>
+                <button class="modal-close" onclick="cerrarModalUsuario()" aria-label="Cerrar modal">&times;</button>
+            </div>
+            <form id="formUsuario" class="modal-form" novalidate>
+                <input type="hidden" id="usuarioId">
+                <div class="form-group">
+                    <label for="usuarioNombre">Nombre Completo</label>
+                    <input type="text" id="usuarioNombre" required autocomplete="name">
+                </div>
+                <div class="form-group">
+                    <label for="usuarioCorreo">Correo Electrónico</label>
+                    <input type="email" id="usuarioCorreo" required autocomplete="email">
+                </div>
+                <div class="form-group">
+                    <label for="usuarioPassword">Contraseña</label>
+                    <input type="password" id="usuarioPassword" minlength="6" autocomplete="new-password">
+                    <span class="form-help" id="passwordHelp">Mínimo 6 caracteres (dejar vacío para no cambiar)</span>
+                </div>
+                <div class="form-group">
+                    <label for="usuarioRol">Rol</label>
+                    <select id="usuarioRol" required>
+                        <option value="Usuario">Usuario</option>
+                        <option value="Administrador">Administrador</option>
+                    </select>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-secondary" onclick="cerrarModalUsuario()">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Supabase JS Library -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+    <!-- App Scripts -->
+    <script src="funciones/coneccion.js"></script>
+    <script src="funciones/verificacion.js"></script>
+    <script src="funciones/usuarios.js"></script>
+</body>
+</html>

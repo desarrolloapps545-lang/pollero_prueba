@@ -1,0 +1,255 @@
+/* Pollero - Estilos específicos de Facturación */
+
+.facturacion-section {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.facturacion-section .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.5rem;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.table-wrap {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.table-wrap table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+    background: var(--card-background);
+    border: 1px solid var(--border-color);
+    border-radius: var(--border-radius-sm);
+    min-width: 520px;
+}
+
+.table-wrap th,
+.table-wrap td {
+    padding: 0.625rem 0.75rem;
+    text-align: left;
+    border-bottom: 1px solid var(--border-color);
+    vertical-align: middle;
+}
+
+.table-wrap th {
+    background: var(--background-color);
+    font-weight: 600;
+    color: var(--text-secondary);
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+}
+
+.table-wrap tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.table-wrap tbody tr:hover td {
+    background: var(--background-color);
+}
+
+.table-wrap .text-mono {
+    font-family: 'SF Mono', 'Monospace', monospace;
+}
+
+.table-wrap .text-primary {
+    color: var(--primary-color);
+}
+
+.table-wrap .text-center {
+    text-align: center;
+}
+
+.table-wrap td button {
+    padding: 0.375rem 0.6rem;
+    font-size: 0.75rem;
+}
+
+/* Items de la factura en modal */
+#tablaItems input {
+    width: 100%;
+    padding: 0.5rem 0.6rem;
+    border: 1.5px solid var(--border-color);
+    border-radius: var(--border-radius-sm);
+    font-size: 0.85rem;
+    background: var(--background-color);
+    color: var(--text-primary);
+}
+
+#tablaItems input:focus {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 3px rgba(44, 123, 229, 0.15);
+}
+
+#tablaItems td button {
+    padding: 0.375rem;
+    font-size: 1rem;
+    line-height: 1;
+    min-width: 32px;
+    min-height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#tablaItems th {
+    white-space: nowrap;
+}
+
+.totals-section {
+    background: var(--background-color);
+    padding: 0.875rem 1rem;
+    border-radius: var(--border-radius-sm);
+    margin-top: 0.75rem;
+    border: 1px solid var(--border-color);
+}
+
+.totals-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.375rem 0;
+    font-size: 0.85rem;
+}
+
+.totals-row.total {
+    font-size: 1rem;
+    font-weight: 700;
+    border-top: 1px solid var(--border-color);
+    margin-top: 0.5rem;
+    padding-top: 0.75rem;
+    color: var(--text-primary);
+}
+
+.totals-row.total span:last-child {
+    color: var(--primary-color);
+}
+
+.disp-val {
+    display: block;
+    padding: 0.875rem 1rem;
+    background: var(--background-color);
+    border: 1.5px solid var(--border-color);
+    border-radius: var(--border-radius-sm);
+    font-family: 'SF Mono', 'Monospace', monospace;
+    font-weight: 600;
+    color: var(--text-primary);
+    font-size: 0.9rem;
+    text-align: center;
+}
+
+.item-add-row .btn {
+    width: auto !important;
+    padding: 0.875rem 1.25rem;
+    align-self: flex-end;
+}
+
+/* Producción: inputs de peso y bultos en una fila alineada */
+.produccion-card .form-row {
+    display: flex !important;
+    grid: none !important;
+    gap: 0.5rem;
+    align-items: flex-end;
+    flex-wrap: wrap;
+}
+.produccion-card .form-row .form-group {
+    flex: 1;
+    min-width: 120px;
+    margin-bottom: 0;
+}
+
+/* Inputs de productos producción - estilo aislado */
+#inputsProductosProduccion .form-group input {
+    width: 100%;
+    padding: 0.6rem 0.75rem;
+    font-size: 0.85rem;
+    border: 1.5px solid var(--border-color);
+    border-radius: var(--border-radius-sm);
+    background: var(--background-color);
+    color: var(--text-primary);
+}
+#inputsProductosProduccion .form-group input:focus {
+    outline: none;
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 3px rgba(44, 123, 229, 0.15);
+}
+
+/* Responsive facturación */
+@media (max-width: 480px) {
+    
+    .facturacion-section .section-header h2 {
+        font-size: 1.1rem;
+    }
+    
+    .modal.modal-large {
+        width: 92vw;
+        margin: 0.5rem;
+        max-height: 92vh;
+    }
+    
+    #tablaItems {
+        font-size: 0.75rem;
+    }
+    
+    #tablaItems th,
+    #tablaItems td {
+        padding: 0.5rem 0.4rem;
+    }
+}
+
+@media (min-width: 768px) {
+    .facturacion-section .section-header h2 {
+        font-size: 1.5rem;
+    }
+    
+    .modal.modal-large {
+        max-width: 700px;
+        margin: 2rem;
+    }
+    
+    .modal-form {
+        padding: 1.5rem;
+    }
+    
+    #tablaItems {
+        font-size: 0.85rem;
+    }
+
+    /* Botón guardar cliente no se expande al 100% en PC */
+    .btn-guardar-cliente {
+        width: auto !important;
+        max-width: 200px;
+        padding: 0.875rem 1rem;
+        display: inline-flex;
+    }
+
+    /* Cliente row: input y botón en la misma línea en PC */
+    .cliente-input-group {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        align-items: stretch;
+    }
+
+    @media (min-width: 480px) {
+        .cliente-input-group {
+            flex-direction: row;
+            align-items: flex-end;
+        }
+        .cliente-input-group .btn-guardar-cliente {
+            flex-shrink: 0;
+            width: auto !important;
+            max-width: none;
+        }
+    }
+}

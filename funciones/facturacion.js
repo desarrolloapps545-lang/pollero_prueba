@@ -1,0 +1,652 @@
+// Facturación - Módulo de facturas y clientes para Pollero
+
+document.addEventListener('DOMContentLoaded', async () => {
+    // Verificar sesión y permisos
+    const usuario = await window.protegerPagina('facturacion');
+    if (!usuario) return;
+
+    document.getElementById('userName').textContent = usuario.nombre;
+    if (document.getElementById('sidebarUserName')) {
+        document.getElementById('sidebarUserName').textContent = usuario.nombre;
+        if (document.getElementById('sidebarUserRol')) {
+            document.getElementById('sidebarUserRol').textContent = usuario.rol;
+        }
+    }
+
+    const btnNuevaFactura = document.getElementById('btnNuevaFactura');
+    const modalNuevaFactura = document.getElementById('modalNuevaFactura');
+    const btnCerrarModal = document.getElementById('cerrarModalFactura');
+    const btnCancelarFactura = document.getElementById('btnCancelarFactura');
+    const formFactura = document.getElementById('formFactura');
+    const btnAgregarItem = document.getElementById('btnAgregarItem');
+    const tbodyItems = document.getElementById('tbodyItems');
+    const inputCliente = document.getElementById('inputCliente');
+    const btnGuardarCliente = document.getElementById('btnGuardarCliente');
+    const selectCliente = document.getElementById('facturaCliente');
+    const selectProveedor = document.getElementById('facturaProveedor');
+    const inputFecha = document.getElementById('facturaFecha');
+    const spanTotal = document.getElementById('facturaTotal');
+    const listaClientes = document.getElementById('listaClientes');
+    const listaFacturas = document.getElementById('listaFacturas');
+
+    // Selects de item
+    const selectItemProducto = document.getElementById('itemProducto');
+    const spanPesoDisp = document.getElementById('itemPesoDisponible');
+    const spanBultosDisp = document.getElementById('itemBultosDisponibles');
+    const spanItemSubtotal = document.getElementById('itemSubtotalEst');
+    const inputPesoVender = document.getElementById('itemPesoVender');
+    const inputBultosVender = document.getElementById('itemBultosVender');
+    const inputPrecio = document.getElementById('itemPrecio');
+
+    // Fecha por defecto: hoy
+    const hoy = new Date().toISOString().split('T')[0];
+    if (inputFecha) inputFecha.value = hoy;
+
+    function parseNumero(s) {
+        return parseFloat(String(s ?? '').replace(/[^0-9.,]/g, '').replace(',', '.')) || 0;
+    }
+
+    let items = [];
+    let inventarioDisponible = {}; // producto -> { peso, bultos }
+
+    // ===== CLIENTES =====
+
+    async function cargarClientes() {
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('clientes')
+                .select('id, cliente')
+                .order('cliente', { ascending: true });
+
+            if (error) throw error;
+
+            if (!data || data.length === 0) {
+                listaClientes.innerHTML = `<p class="text-center" style="color:var(--text-secondary); padding:1rem;">No hay clientes registrados</p>`;
+            } else {
+                let html = `<table class="table-wrap" style="min-width:auto;">
+                    <thead><tr><th>Cliente</th><th style="text-align:center">Acciones</th></tr></thead>
+                    <tbody>`;
+                data.forEach(c => {
+                    html += `<tr>
+                        <td>${escapeHtml(c.cliente)}</td>
+                        <td style="text-align:center">
+                            <button class="btn btn-danger btn-sm" onclick="eliminarCliente('${c.id}', '${escapeJs(c.cliente)}')">Eliminar</button>
+                        </td>
+                    </tr>`;
+                });
+                html += `</tbody></table>`;
+                listaClientes.innerHTML = html;
+            }
+
+            selectCliente.innerHTML = '<option value="">Seleccione un cliente</option>';
+            (data || []).forEach(c => {
+                const opt = document.createElement('option');
+                opt.value = c.cliente;
+                opt.textContent = c.cliente;
+                selectCliente.appendChild(opt);
+            });
+        } catch (error) {
+            console.error('Error cargando clientes:', error);
+            mostrarError('Error al cargar clientes');
+        }
+    }
+
+    window.eliminarCliente = async function (id, nombre) {
+        if (!confirm(`¿Eliminar al cliente "${nombre}"?`)) return;
+        try {
+            const { error } = await window.supabaseClient
+                .from('clientes')
+                .delete()
+                .eq('id', id);
+            if (error) throw error;
+            mostrarExito('Cliente eliminado');
+            await cargarClientes();
+        } catch (error) {
+            console.error('Error eliminando cliente:', error);
+            mostrarError('Error al eliminar cliente');
+        }
+    };
+
+    btnGuardarCliente.addEventListener('click', async () => {
+        const nombre = inputCliente.value.trim();
+        if (!nombre) { mostrarError('Ingrese el nombre del cliente'); return; }
+        try {
+            const { error } = await window.supabaseClient
+                .from('clientes')
+                .insert({ cliente: nombre });
+            if (error) throw error;
+            mostrarExito('Cliente guardado');
+            inputCliente.value = '';
+            await cargarClientes();
+        } catch (error) {
+            console.error('Error guardando cliente:', error);
+            mostrarError(error.message || 'Error al guardar cliente');
+        }
+    });
+
+    // ===== PROVEEDORES =====
+
+    async function cargarProveedores() {
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('proveedores')
+                .select('proveedor')
+                .order('proveedor', { ascending: true });
+
+            if (error) throw error;
+
+            selectProveedor.innerHTML = '<option value="">Seleccione un proveedor</option>';
+            (data || []).forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = p.proveedor;
+                opt.textContent = p.proveedor;
+                selectProveedor.appendChild(opt);
+            });
+        } catch (error) {
+            console.error('Error cargando proveedores:', error);
+            mostrarError('Error al cargar proveedores');
+        }
+    }
+
+    // ===== PRODUCTOS POR PROVEEDOR =====
+
+    selectProveedor.addEventListener('change', async () => {
+        const proveedor = selectProveedor.value;
+        selectItemProducto.innerHTML = '<option value="">Seleccione un producto</option>';
+        spanPesoDisp.textContent = '-';
+        spanBultosDisp.textContent = '-';
+        inputPesoVender.value = '';
+        inputBultosVender.value = '';
+        inputPrecio.value = '';
+        inventarioDisponible = {};
+
+        if (!proveedor) return;
+
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('inventario')
+                .select('producto, peso, cantidad, bultos')
+                .eq('proveedor', proveedor);
+
+            if (error) throw error;
+
+            if (!data || data.length === 0) {
+                return;
+            }
+
+            // Agrupar productos (pueden venir en arrays JSONB)
+            const productosSet = new Set();
+            data.forEach(row => {
+                const prods = parseJSONB(row.producto);
+                const pesos = parseJSONB(row.peso);
+                const bultosArr = parseJSONB(row.bultos);
+                prods.forEach((p, idx) => {
+                    productosSet.add(p);
+                    inventarioDisponible[p] = {
+                        peso: pesos[idx] !== null && pesos[idx] !== undefined ? parseFloat(pesos[idx]) : 0,
+                        bultos: bultosArr[idx] !== null && bultosArr[idx] !== undefined ? parseFloat(bultosArr[idx]) : 0
+                    };
+                });
+            });
+
+            productosSet.forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = p;
+                opt.textContent = p;
+                selectItemProducto.appendChild(opt);
+            });
+        } catch (error) {
+            console.error('Error cargando productos:', error);
+            mostrarError('Error al cargar productos');
+        }
+    });
+
+    selectItemProducto.addEventListener('change', () => {
+        const producto = selectItemProducto.value;
+        const disp = inventarioDisponible[producto];
+        if (disp) {
+            spanPesoDisp.textContent = disp.peso.toFixed(2);
+            spanBultosDisp.textContent = disp.bultos.toFixed(2);
+            inputPesoVender.max = disp.peso;
+            inputBultosVender.max = disp.bultos;
+        } else {
+            spanPesoDisp.textContent = '-';
+            spanBultosDisp.textContent = '-';
+            inputPesoVender.max = '';
+            inputBultosVender.max = '';
+        }
+        inputPesoVender.value = '';
+        inputBultosVender.value = '';
+        inputPrecio.value = '';
+    });
+
+    // Validar en tiempo real que no exceda disponible y mostrar stock restante
+    function validarLimites() {
+        const producto = selectItemProducto.value;
+        const disp = inventarioDisponible[producto];
+        if (!disp) return;
+        const peso = parseFloat(inputPesoVender.value) || 0;
+        const bultos = parseFloat(inputBultosVender.value) || 0;
+        const precio = parseNumero(inputPrecio.value);
+
+        // Mostrar stock restante en tiempo real
+        const pesoRestante = disp.peso - peso;
+        const bultosRestante = disp.bultos - bultos;
+        spanPesoDisp.textContent = pesoRestante >= 0 ? pesoRestante.toFixed(2) : 0;
+        spanBultosDisp.textContent = bultosRestante >= 0 ? bultosRestante.toFixed(2) : 0;
+
+        // Formatear precio por kg y calcular subtotal estimado en tiempo real
+        inputPrecio.value = formatearMonedaCOP(precio);
+        const subtotalEst = peso * precio;
+        if (spanItemSubtotal) spanItemSubtotal.textContent = formatearMonedaCOP(subtotalEst);
+
+        let valido = true;
+        if (peso > disp.peso) { inputPesoVender.style.borderColor = '#e63757'; valido = false; }
+        else { inputPesoVender.style.borderColor = ''; }
+        if (bultos > disp.bultos) { inputBultosVender.style.borderColor = '#e63757'; valido = false; }
+        else { inputBultosVender.style.borderColor = ''; }
+        btnAgregarItem.disabled = !valido || peso <= 0 || bultos <= 0;
+    }
+
+    inputPesoVender.addEventListener('input', validarLimites);
+    inputBultosVender.addEventListener('input', validarLimites);
+    inputPrecio.addEventListener('input', validarLimites);
+
+    btnAgregarItem.addEventListener('click', () => {
+        const producto = selectItemProducto.value;
+        const peso = parseFloat(inputPesoVender.value);
+        const bultos = parseFloat(inputBultosVender.value);
+        const precio = parseNumero(inputPrecio.value);
+
+        if (!producto) { mostrarError('Seleccione un producto'); return; }
+        if (!peso || peso <= 0) { mostrarError('Ingrese el peso a vender'); return; }
+        if (!bultos || bultos <= 0) { mostrarError('Ingrese los bultos a vender'); return; }
+        if (!precio || precio <= 0) { mostrarError('Ingrese el precio unitario'); return; }
+
+        const disp = inventarioDisponible[producto];
+        if (peso > disp.peso) { mostrarError('El peso excede lo disponible'); return; }
+        if (bultos > disp.bultos) { mostrarError('Los bultos exceden lo disponible'); return; }
+
+        const subtotal = precio * peso;
+
+        items.push({
+            producto,
+            peso,
+            bultos,
+            precio,
+            subtotal
+        });
+
+        // Descontar en tiempo real del disponible local
+        disp.peso -= peso;
+        disp.bultos -= bultos;
+        spanPesoDisp.textContent = disp.peso.toFixed(2);
+        spanBultosDisp.textContent = disp.bultos.toFixed(2);
+
+        limpiarItem();
+        renderItems();
+    });
+
+    function limpiarItem() {
+        inputPesoVender.value = '';
+        inputBultosVender.value = '';
+        inputPrecio.value = '';
+        if (spanItemSubtotal) spanItemSubtotal.textContent = '0.00';
+        inputPesoVender.max = '';
+        inputBultosVender.max = '';
+        btnAgregarItem.disabled = true;
+    }
+
+    // ===== ITEMS DE FACTURA =====
+
+    function renderItems() {
+        tbodyItems.innerHTML = '';
+        let total = 0;
+        items.forEach((item, idx) => {
+            total += item.subtotal;
+
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${escapeHtml(item.producto)}</td>
+                <td class="text-mono text-primary">${item.peso.toFixed(2)} KG</td>
+                <td class="text-center">${item.bultos.toFixed(2)}</td>
+                <td class="text-mono text-primary">${formatearMonedaCOP(item.precio)}</td>
+                <td class="text-mono text-primary">${formatearMonedaCOP(item.subtotal)}</td>
+                <td style="text-align:center"><button class="btn btn-danger btn-sm" onclick="removerItem(${idx})">×</button></td>
+            `;
+            tbodyItems.appendChild(tr);
+        });
+        spanTotal.textContent = formatearMonedaCOP(total);
+    }
+
+    window.removerItem = function (idx) {
+        const item = items[idx];
+        // Devolver al inventario disponible local si el producto aún está seleccionado en el dropdown
+        items.splice(idx, 1);
+        renderItems();
+    };
+
+    // ===== FACTURAS =====
+
+    async function cargarFacturas() {
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('facturas')
+                .select('id, created_at, cliente, producto, precio, cantidad, bultos, fecha, proveedor, total')
+                .order('created_at', { ascending: false });
+
+            if (error) throw error;
+
+            if (!data || data.length === 0) {
+                listaFacturas.innerHTML = `<p class="text-center" style="color:var(--text-secondary); padding:1rem;">No hay facturas registradas</p>`;
+            } else {
+                let html = `<table class="table-wrap">
+                    <thead><tr><th>Fecha</th><th>Cliente</th><th>Proveedor</th><th style="text-align:right">Total</th><th style="text-align:center">Acciones</th></tr></thead>
+                    <tbody>`;
+                data.forEach(f => {
+                    html += `<tr>
+                        <td>${f.fecha || ''}</td>
+                        <td>${escapeHtml(f.cliente || '-')}</td>
+                        <td>${escapeHtml(f.proveedor || '-')}</td>
+                        <td style="text-align:right" class="text-mono text-primary">${formatearMonedaCOP(parseFloat(f.total || 0))}</td>
+                        <td style="text-align:center">
+                            <button class="btn btn-danger btn-sm" onclick="eliminarFactura('${f.id}')">Eliminar</button>
+                        </td>
+                    </tr>`;
+                });
+                html += `</tbody></table>`;
+                listaFacturas.innerHTML = html;
+            }
+        } catch (error) {
+            console.error('Error cargando facturas:', error);
+            mostrarError('Error al cargar facturas');
+        }
+    }
+
+    window.eliminarFactura = async function (id) {
+        if (!confirm('¿Eliminar esta factura?')) return;
+        try {
+            // Obtener datos de la factura antes de eliminar para devolver el stock
+            const { data: factura, error: getError } = await window.supabaseClient
+                .from('facturas')
+                .select('proveedor, producto, cantidad, bultos')
+                .eq('id', id)
+                .single();
+
+            if (getError) throw getError;
+
+            const { error } = await window.supabaseClient
+                .from('facturas')
+                .delete()
+                .eq('id', id);
+
+            if (error) throw error;
+
+            // Devolver stock al inventario
+            if (factura) {
+                await devolverInventario(factura.proveedor, factura.producto, factura.cantidad, factura.bultos);
+            }
+
+            mostrarExito('Factura eliminada y stock devuelto al inventario');
+            await cargarFacturas();
+        } catch (error) {
+            console.error('Error eliminando factura:', error);
+            mostrarError('Error al eliminar factura');
+        }
+    };
+
+    // Abrir modal nueva factura
+    btnNuevaFactura.addEventListener('click', () => {
+        items = [];
+        renderItems();
+        formFactura.reset();
+        if (inputFecha) inputFecha.value = hoy;
+        selectCliente.value = '';
+        selectProveedor.value = '';
+        selectItemProducto.innerHTML = '<option value="">Seleccione un producto</option>';
+        spanPesoDisp.textContent = '-';
+        spanBultosDisp.textContent = '-';
+        inputPesoVender.value = '';
+        inputBultosVender.value = '';
+        inputPrecio.value = '';
+        btnAgregarItem.disabled = true;
+        modalNuevaFactura.classList.add('show');
+        document.body.style.overflow = 'hidden';
+    });
+
+    function cerrarModal() {
+        modalNuevaFactura.classList.remove('show');
+        document.body.style.overflow = '';
+    }
+
+    btnCerrarModal.addEventListener('click', cerrarModal);
+    btnCancelarFactura.addEventListener('click', cerrarModal);
+    modalNuevaFactura.addEventListener('click', (e) => { if (e.target === modalNuevaFactura) cerrarModal(); });
+
+    // Emitir factura
+    formFactura.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const cliente = selectCliente.value;
+        const fecha = inputFecha.value;
+        const proveedor = selectProveedor.value;
+
+        if (!cliente) { mostrarError('Seleccione un cliente'); return; }
+        if (!fecha) { mostrarError('Seleccione una fecha'); return; }
+        if (!proveedor) { mostrarError('Seleccione un proveedor'); return; }
+        if (items.length === 0) { mostrarError('Agregue al menos un item'); return; }
+
+        // Construir arrays JSONB para guardar
+        const productoArr = items.map(it => it.producto);
+        const pesoArr = items.map(it => it.peso);
+        const bultosArr = items.map(it => it.bultos);
+        const precioArr = items.map(it => it.precio);
+        const cantidadArr = items.map(it => it.peso); // cantidad = peso vendido
+        const total = items.reduce((acc, it) => acc + it.subtotal, 0);
+
+        try {
+            const { error } = await window.registrarFactura({
+                cliente, fecha, proveedor,
+                producto: productoArr,
+                precio: precioArr,
+                cantidad: cantidadArr,
+                bultos: bultosArr,
+                total
+            });
+            if (error) throw error;
+
+            // Restar del inventario real en Supabase
+            console.log('Descontando inventario para proveedor:', proveedor, 'items:', items);
+            await descontarInventario(proveedor, items);
+
+            mostrarExito('Factura emitida correctamente');
+            cerrarModal();
+            items = [];
+            await cargarFacturas();
+        } catch (error) {
+            console.error('Error emitiendo factura:', error);
+            mostrarError(error.message || 'Error al emitir factura');
+        }
+    });
+
+    // Restar peso, cantidad y bultos del inventario de Supabase por producto y proveedor
+    async function descontarInventario(proveedor, itemsFactura) {
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('inventario')
+                .select('id, producto, peso, cantidad, bultos')
+                .eq('proveedor', proveedor);
+
+            if (error) throw error;
+            if (!data || data.length === 0) {
+                console.warn('No hay filas de inventario para este proveedor');
+                return;
+            }
+
+            for (const item of itemsFactura) {
+                let pesoRestante = parseFloat(item.peso) || 0;
+                let bultosRestante = parseFloat(item.bultos) || 0;
+
+                for (const fila of data) {
+                    if (pesoRestante <= 0 && bultosRestante <= 0) break;
+
+                    const prods = parseJSONB(fila.producto);
+                    const idxProd = prods.indexOf(item.producto);
+                    if (idxProd === -1) continue;
+
+                    const pesos = parseJSONB(fila.peso);
+                    const cantidades = parseJSONB(fila.cantidad);
+                    const bultosArr = parseJSONB(fila.bultos);
+
+                    const pesoDisponible = parseFloat(pesos[idxProd]) || 0;
+                    const bultosDisponibles = parseFloat(bultosArr[idxProd]) || 0;
+
+                    if (pesoDisponible <= 0 && bultosDisponibles <= 0) continue;
+
+                    const pesoADescontar = Math.min(pesoRestante, pesoDisponible);
+                    const bultosADescontar = Math.min(bultosRestante, bultosDisponibles);
+
+                    const nuevosPesos = [...pesos];
+                    const nuevosCantidades = [...cantidades];
+                    const nuevosBultos = [...bultosArr];
+
+                    nuevosPesos[idxProd] = parseFloat((pesoDisponible - pesoADescontar).toFixed(2));
+                    nuevosCantidades[idxProd] = parseFloat((parseFloat(cantidades[idxProd] || 0) - pesoADescontar).toFixed(2));
+                    nuevosBultos[idxProd] = parseFloat((bultosDisponibles - bultosADescontar).toFixed(2));
+
+                    const { error: updError } = await window.supabaseClient
+                        .from('inventario')
+                        .update({
+                            peso: nuevosPesos,
+                            cantidad: nuevosCantidades,
+                            bultos: nuevosBultos
+                        })
+                        .eq('id', fila.id);
+
+                    if (updError) throw updError;
+
+                    pesoRestante -= pesoADescontar;
+                    bultosRestante -= bultosADescontar;
+                }
+
+                if (pesoRestante > 0 || bultosRestante > 0) {
+                    console.warn(`Stock insuficiente para ${item.producto}: faltan ${pesoRestante.toFixed(2)}kg y ${bultosRestante.toFixed(2)} bultos`);
+                }
+            }
+        } catch (error) {
+            console.error('Error descontando inventario:', error);
+            throw error;
+        }
+    }
+
+    // Devolver stock al inventario al eliminar una factura
+    async function devolverInventario(proveedor, productos, cantidades, bultos) {
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('inventario')
+                .select('id, producto, peso, cantidad, bultos')
+                .eq('proveedor', proveedor);
+
+            if (error) throw error;
+            if (!data || data.length === 0) return;
+
+            const prodsArr = Array.isArray(productos) ? productos : [productos];
+            const cantArr = Array.isArray(cantidades) ? cantidades : [cantidades];
+            const bultosArr = Array.isArray(bultos) ? bultos : [bultos];
+
+            for (let i = 0; i < prodsArr.length; i++) {
+                const producto = prodsArr[i];
+                const cantidad = parseFloat(cantArr[i] || 0);
+                const bultos = parseFloat(bultosArr[i] || 0);
+                if (!producto || (cantidad <= 0 && bultos <= 0)) continue;
+
+                for (const fila of data) {
+                    const filaProds = parseJSONB(fila.producto);
+                    const idxProd = filaProds.indexOf(producto);
+                    if (idxProd === -1) continue;
+
+                    const pesos = parseJSONB(fila.peso);
+                    const cantidadesArr = parseJSONB(fila.cantidad);
+                    const bultosArrFila = parseJSONB(fila.bultos);
+
+                    const nuevosPesos = [...pesos];
+                    const nuevosCantidades = [...cantidadesArr];
+                    const nuevosBultos = [...bultosArrFila];
+
+                    nuevosPesos[idxProd] = parseFloat((parseFloat(pesos[idxProd] || 0) + cantidad).toFixed(2));
+                    nuevosCantidades[idxProd] = parseFloat((parseFloat(cantidadesArr[idxProd] || 0) + cantidad).toFixed(2));
+                    nuevosBultos[idxProd] = parseFloat((parseFloat(bultosArrFila[idxProd] || 0) + bultos).toFixed(2));
+
+                    const { error: updError } = await window.supabaseClient
+                        .from('inventario')
+                        .update({
+                            peso: nuevosPesos,
+                            cantidad: nuevosCantidades,
+                            bultos: nuevosBultos
+                        })
+                        .eq('id', fila.id);
+
+                    if (updError) throw updError;
+                    break;
+                }
+            }
+        } catch (error) {
+            console.error('Error devolviendo inventario:', error);
+        }
+    }
+
+    // Logout
+    const logoutBtn = document.getElementById('logoutBtn');
+    const sidebarLogoutBtn = document.getElementById('sidebarLogoutBtn');
+    const handleLogout = async () => {
+        await window.supabaseClient.auth.signOut();
+        window.location.href = 'index.html';
+    };
+    if (logoutBtn) logoutBtn.addEventListener('click', handleLogout);
+    if (sidebarLogoutBtn) sidebarLogoutBtn.addEventListener('click', handleLogout);
+
+    // Cargar datos iniciales
+    await cargarClientes();
+    await cargarProveedores();
+    await cargarFacturas();
+});
+
+// Utilidades
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+function formatearMonedaCOP(valor) {
+    return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', minimumFractionDigits: 0 }).format(valor || 0);
+}
+
+function escapeHtmlAttr(text) {
+    return String(text ?? '').replace(/"/g, '&quot;');
+}
+
+function escapeJs(text) {
+    return String(text ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
+function parseJSONB(val) {
+    if (Array.isArray(val)) return val;
+    if (typeof val === 'string') {
+        try { return JSON.parse(val); } catch { return []; }
+    }
+    return [];
+}
+
+function mostrarExito(mensaje) { mostrarNotificacion(mensaje, 'success'); }
+function mostrarError(mensaje) { mostrarNotificacion(mensaje, 'error'); }
+function mostrarNotificacion(mensaje, tipo) {
+    const notif = document.createElement('div');
+    notif.className = `notificacion notificacion-${tipo}`;
+    notif.textContent = mensaje;
+    document.body.appendChild(notif);
+    requestAnimationFrame(() => notif.classList.add('show'));
+    setTimeout(() => {
+        notif.classList.remove('show');
+        setTimeout(() => notif.remove(), 300);
+    }, 3000);
+}
