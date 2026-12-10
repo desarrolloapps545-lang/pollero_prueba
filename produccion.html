@@ -196,7 +196,6 @@
         <div class="modal modal-large">
             <div class="modal-header">
                 <h3 id="modalInventarioTitulo">📊 Inventario Actual</h3>
-                <button type="button" class="btn btn-danger btn-sm" onclick="eliminarTodoInventario()" title="Borrar todo el inventario" aria-label="Borrar todo el inventario">🗑️ Borrar todo</button>
                 <button class="modal-close" onclick="cerrarModalInventario()" aria-label="Cerrar modal">&times;</button>
             </div>
             <div class="modal-body">
@@ -209,6 +208,9 @@
                 <div class="form-group" style="margin-bottom: 1rem;">
                     <label>Filtrar por Fecha</label>
                     <input type="date" id="filtroFechaInventario" style="width: 100%; padding: 0.875rem; border: 2px solid var(--border-color); border-radius: var(--border-radius-sm); background: var(--card-background);">
+                </div>
+                <div class="form-group" style="margin-bottom: 1rem;">
+                    <button type="button" class="btn btn-danger btn-sm" onclick="eliminarTodoInventario()" title="Borrar todo el inventario" aria-label="Borrar todo el inventario" style="width: 100%;">🗑️ Borrar todo el inventario</button>
                 </div>
                 <div class="form-group" style="margin-bottom: 1rem; background: var(--background-color); padding: 0.75rem; border-radius: var(--border-radius-sm); border: 1px solid var(--border-color); display:flex; align-items:center; justify-content:space-between; gap:1rem;">
                     <span style="font-weight:600;font-size:0.8rem;color:var(--text-secondary);text-transform:uppercase;">Peso Total del Inventario</span>
@@ -251,8 +253,8 @@
             <div class="modal-actions">
                 <button type="button" class="btn btn-secondary" onclick="cerrarModalInventario()">Cerrar</button>
             </div>
+        </div>
     </div>
-</div>
 
     <!-- Modal Proveedores -->
     <div id="modalProveedores" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modalProveedoresTitulo">

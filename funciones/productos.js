@@ -226,7 +226,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // Cargar inventario desde tabla inventario
-    async function cargarInventario() {
+    window.cargarInventario = async function cargarInventario() {
         try {
             tbodyInventario.innerHTML = '';
             if (cardsInventario) cardsInventario.innerHTML = '';
@@ -389,7 +389,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                     const tr = document.createElement('tr');
                     const btnEditar = esAdmin ? `<button class="btn btn-secondary btn-sm btn-editar-peso" data-id="${item.id}" data-idx="${idx}">Editar</button>` : '';
-                    const btnEliminar = esAdmin ? `<button class="btn btn-danger btn-sm" onclick="eliminarInventario('${item.id}')" style="margin-left:0.25rem;" title="Eliminar registro y cascada">🗑️</button>` : '';
                     tr.innerHTML = `
                         <td><strong>${escapeHtml(nombre)}</strong></td>
                         <td class="text-mono text-primary" data-id="${item.id}" data-idx="${idx}">${pesoKg}</td>
@@ -400,7 +399,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <td class="text-center">
                             ${btnEditar}
                             <button class="btn btn-primary btn-sm btn-guardar-peso" data-id="${item.id}" data-idx="${idx}" style="display:none;margin-left:0.25rem;">Guardar</button>
-                            ${btnEliminar}
                         </td>
                     `;
                     tbodyInventario.appendChild(tr);
@@ -419,6 +417,255 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             // Actualizar totales iniciales (usa el cache ya cargado)
             actualizarPesoTotalYPorcTotal();
+
+            // Bind events para editar peso
+            tbodyInventario.querySelectorAll('.btn-editar-peso').forEach(btn => {
+                btn.addEventListener('click', async function () {
+                    const id = this.dataset.id;
+                    const idx = parseInt(this.dataset.idx);
+                    const tdPeso = document.querySelector(`td[data-id="${id}"][data-idx="${idx}"]`);
+                    if (!tdPeso) return;
+                    const valorActual = pesosPorFila[`${id}-${idx}`] || 0;
+                    
+                    // Cargar peso de entrada para cálculo en tiempo real
+                    let pesoEntrada = 0;
+                    const itemData = itemDataMap[id];
+                    if (itemData) {
+                        const { data: prodData, error: prodError } = await window.supabaseClient
+                            .from('produccion')
+                            .select('peso, producto')
+                            .eq('proveedor', itemData.proveedor)
+                            .eq('fecha_produccion', itemData.fecha)
+                            .eq('tipo', 'entrada')
+                            .order('fecha_produccion', { ascending: false })
+                            .limit(1);
+                        if (!prodError && prodData && prodData.length > 0) {
+                            const pesosEnt = parseJSON(prodData[0].peso);
+                            const prodsEnt = parseJSON(prodData[0].producto);
+                            const productosItem = parseJSON(itemData.producto);
+                            const productoNombre = productosItem[idx];
+                            const idxEnt = prodsEnt.indexOf(productoNombre);
+                            if (idxEnt !== -1) {
+                                pesoEntrada = parseFloat(pesosEnt[idxEnt]?.valor ?? pesosEnt[idxEnt] ?? 0) || 0;
+                            }
+                        }
+                    }
+
+                    tdPeso.innerHTML = `<input type="number" class="inp-peso-edit" data-id="${id}" data-idx="${idx}" step="0.01" min="0" value="${valorActual.toFixed(2)}"> <span class="porc-tiempo-real" style="font-size:0.75rem;color:var(--text-muted);"></span>`;
+                    this.style.display = 'none';
+                    const btnGuardar = tdPeso.parentElement.querySelector('.btn-guardar-peso');
+                    if (btnGuardar) btnGuardar.style.display = '';
+                    const input = tdPeso.querySelector('.inp-peso-edit');
+                    const spanPorc = tdPeso.querySelector('.porc-tiempo-real');
+                    input.focus();
+                    
+                    function actualizarPorcTiempoReal() {
+                        const np = parseFloat(input.value) || 0;
+                        if (pesoEntrada > 0) {
+                            const pct = ((np - pesoEntrada) / pesoEntrada) * 100;
+                            spanPorc.textContent = `(${pct.toFixed(2)}%)`;
+                        } else {
+                            spanPorc.textContent = '(sin entrada)';
+                        }
+                        actualizarPesoTotalYPorcTotal();
+                    }
+                    input.addEventListener('input', actualizarPorcTiempoReal);
+                    actualizarPorcTiempoReal();
+                });
+            });
+
+            // Bind events para guardar peso
+            tbodyInventario.querySelectorAll('.btn-guardar-peso').forEach(btn => {
+                btn.addEventListener('click', async function () {
+                    const id = this.dataset.id;
+                    const idx = parseInt(this.dataset.idx);
+                    const input = document.querySelector(`.inp-peso-edit[data-id="${id}"][data-idx="${idx}"]`);
+                    if (!input) return;
+                    const nuevoPeso = parseFloat(input.value) || 0;
+
+                    // Obtener datos actuales del item
+                    const { data: itemData, error: itemError } = await window.supabaseClient
+                        .from('inventario')
+                        .select('producto, peso, porcentajes, proveedor, fecha, porcentaje_marinado_total, produccion_salida_id')
+                        .eq('id', id)
+                        .single();
+                    if (itemError) throw itemError;
+
+                    const productos = parseJSON(itemData.producto);
+                    const pesos = parseJSON(itemData.peso);
+                    const porcentajes = parseJSON(itemData.porcentajes);
+
+                    // Obtener peso de entrada para calcular porcentaje
+                    let pesoEntrada = 0;
+                    // Buscar la entrada más reciente para este proveedor (sin filtro de fecha estricto)
+                    const { data: prodData, error: prodError } = await window.supabaseClient
+                        .from('produccion')
+                        .select('peso, producto, fecha_produccion')
+                        .eq('proveedor', itemData.proveedor)
+                        .eq('tipo', 'entrada')
+                        .order('fecha_produccion', { ascending: false })
+                        .limit(1);
+                    console.log('Buscando entrada para proveedor', itemData.proveedor, ':', prodData, prodError);
+                    if (!prodError && prodData && prodData.length > 0) {
+                        const pesosEnt = parseJSON(prodData[0].peso);
+                        const prodsEnt = parseJSON(prodData[0].producto);
+                        console.log('Pesos entrada:', pesosEnt, 'Productos entrada:', prodsEnt, 'Producto buscado:', productos[idx]);
+                        const idxEnt = prodsEnt.indexOf(productos[idx]);
+                        if (idxEnt !== -1) {
+                            pesoEntrada = parseFloat(pesosEnt[idxEnt]?.valor ?? pesosEnt[idxEnt] ?? 0) || 0;
+                            console.log('Peso entrada encontrado:', pesoEntrada, 'en índice', idxEnt);
+                        } else {
+                            console.log('Producto no encontrado en entrada, prodsEnt:', prodsEnt);
+                        }
+                    }
+
+                    // Calcular nuevo porcentaje
+                    const nuevoPorcentaje = pesoEntrada > 0 ? ((nuevoPeso - pesoEntrada) / pesoEntrada) * 100 : 0;
+                    console.log('Nuevo peso:', nuevoPeso, 'Peso entrada:', pesoEntrada, 'Porcentaje:', nuevoPorcentaje);
+
+                    // Actualizar arrays
+                    pesos[idx] = nuevoPeso;
+                    porcentajes[idx] = parseFloat(nuevoPorcentaje.toFixed(2));
+
+                    // Calcular peso total nuevo del inventario
+                    const pesoTotalInv = pesos.reduce((acc, p) => acc + p, 0);
+
+                    // Obtener total_peso_productos de la entrada de producción relacionada para calcular porcentaje_marinado_total
+                    let totalPesoEntrada = 0;
+                    const salidaId = itemData.produccion_salida_id;
+                    if (salidaId) {
+                        try {
+                            // 1. Obtener la salida para conseguir produccion_entrada_id
+                            const { data: salida, error: salError } = await window.supabaseClient
+                                .from('produccion')
+                                .select('produccion_entrada_id')
+                                .eq('id', salidaId)
+                                .single();
+                            
+                            if (!salError && salida && salida.produccion_entrada_id) {
+                                // 2. Obtener la entrada para conseguir totales_produccion.total_peso_productos
+                                const { data: entrada, error: entError } = await window.supabaseClient
+                                    .from('produccion')
+                                    .select('totales_produccion')
+                                    .eq('id', salida.produccion_entrada_id)
+                                    .single();
+                                
+                                if (!entError && entrada && entrada.totales_produccion) {
+                                    totalPesoEntrada = parseFloat(entrada.totales_produccion.total_peso_productos) || 0;
+                                }
+                            }
+                        } catch (e) {
+                            console.error('Error obteniendo total_peso_productos para guardar:', e);
+                        }
+                    }
+
+                    // Calcular porcentaje marinado total: (peso total nuevo - total peso productos) / total peso productos
+                    const porcentajeMarinadoTotalInv = totalPesoEntrada > 0 
+                        ? ((pesoTotalInv - totalPesoEntrada) / totalPesoEntrada) * 100 
+                        : 0;
+
+                    // Actualizar en BD
+                    const { error: updError } = await window.supabaseClient
+                        .from('inventario')
+                        .update({
+                            peso: pesos,
+                            porcentajes: porcentajes,
+                            peso_total: parseFloat(pesoTotalInv.toFixed(2)),
+                            porcentaje_marinado_total: parseFloat(porcentajeMarinadoTotalInv.toFixed(2))
+                        })
+                        .eq('id', id);
+
+                    if (updError) throw updError;
+
+                    // También actualizar la salida de producción asociada usando produccion_salida_id
+                    try {
+                        const salidaId = itemData.produccion_salida_id;
+                        if (salidaId) {
+                            const { data: salida, error: salError } = await window.supabaseClient
+                                .from('produccion')
+                                .select('id, producto, peso, totales_produccion, tipo, produccion_entrada_id')
+                                .eq('id', salidaId)
+                                .single();
+
+                            if (!salError && salida) {
+                                const prodsSalida = parseJSON(salida.producto);
+                                const pesosSalida = parseJSON(salida.peso);
+                                const idxProd = prodsSalida.indexOf(productos[idx]);
+                                if (idxProd !== -1) {
+                                    // Actualizar peso del producto en la salida
+                                    pesosSalida[idxProd] = { nombre: productos[idx], valor: nuevoPeso };
+                                    
+                                    // Calcular peso total nuevo de la salida (suma de todos los productos)
+                                    const pesoTotalNuevo = pesosSalida.reduce((acc, p) => acc + (parseFloat(p.valor) || 0), 0);
+                                    
+                                    // Obtener total_peso_productos de la entrada (ya guardado en totales_produccion de la entrada)
+                                    let totalPesoEntrada = 0;
+                                    if (salida.produccion_entrada_id) {
+                                        const { data: entrada, error: entError } = await window.supabaseClient
+                                            .from('produccion')
+                                            .select('totales_produccion')
+                                            .eq('id', salida.produccion_entrada_id)
+                                            .single();
+                                        if (!entError && entrada && entrada.totales_produccion) {
+                                            totalPesoEntrada = parseFloat(entrada.totales_produccion.total_peso_productos) || 0;
+                                        }
+                                    }
+                                    
+                                    // Calcular porcentaje marinado total consistente: (peso total nuevo - total peso productos entrada) / total peso productos entrada
+                                    const porcTotal = totalPesoEntrada > 0 
+                                        ? ((pesoTotalNuevo - totalPesoEntrada) / totalPesoEntrada) * 100 
+                                        : 0;
+                                    
+                                    // Para el porcentaje individual del producto, usar la misma base (total_peso_productos de entrada)
+                                    // pero distribuir proporcionalmente o usar el cálculo por producto si se prefiere
+                                    // Aquí usamos el cálculo por producto basado en su peso de entrada individual
+                                    let porcProd = 0;
+                                    if (salida.produccion_entrada_id) {
+                                        const { data: entData } = await window.supabaseClient
+                                            .from('produccion')
+                                            .select('peso, producto')
+                                            .eq('id', salida.produccion_entrada_id)
+                                            .single();
+                                        if (entData) {
+                                            const pesosEnt = parseJSON(entData.peso);
+                                            const prodsEnt = parseJSON(entData.producto);
+                                            const idxEnt = prodsEnt.indexOf(productos[idx]);
+                                            if (idxEnt !== -1) {
+                                                const pesoEnt = parseFloat(pesosEnt[idxEnt]?.valor ?? pesosEnt[idxEnt] ?? 0) || 0;
+                                                if (pesoEnt > 0) {
+                                                    porcProd = ((nuevoPeso - pesoEnt) / pesoEnt) * 100;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Actualizar totales_produccion de la salida
+                                    const totales = salida.totales_produccion || {};
+                                    totales.porcentaje_marinado = totales.porcentaje_marinado || {};
+                                    totales.porcentaje_marinado[productos[idx]] = parseFloat(porcProd.toFixed(2));
+                                    totales.porcentaje_marinado_total = parseFloat(porcTotal.toFixed(2));
+                                    totales.total_peso_productos = parseFloat(pesoTotalNuevo.toFixed(2));
+
+                                    const { error: updSalError } = await window.supabaseClient
+                                        .from('produccion')
+                                        .update({
+                                            peso: pesosSalida,
+                                            totales_produccion: totales
+                                        })
+                                        .eq('id', salidaId);
+
+                                    if (updSalError) throw updSalError;
+                                }
+                            }
+                        }
+                    } catch (e) {
+                        console.error('Error actualizando salida asociada:', e);
+                    }
+
+                    mostrarExito('Peso y porcentaje actualizados');
+                    await cargarInventario();
+                });
+            });
 
             // Bind events para editar peso
             tbodyInventario.querySelectorAll('.btn-editar-peso').forEach(btn => {
@@ -814,15 +1061,13 @@ window.eliminarTodoInventario = async function() {
             }
         }
         
-        // 3. Eliminar entradas de producción primero (respectar dependencias)
-        for (const entradaId of entradasIds) {
-            const { error: delEntError } = await window.supabaseClient
-                .from('produccion')
-                .delete()
-                .eq('id', entradaId);
-            
-            if (delEntError) throw delEntError;
-        }
+        // 3. Eliminar todo el inventario PRIMERO (para liberar las FK)
+        const { error: delInvError } = await window.supabaseClient
+            .from('inventario')
+            .delete()
+            .neq('id', 0); // Eliminar todos (id > 0)
+        
+        if (delInvError) throw delInvError;
         
         // 4. Eliminar salidas de producción
         for (const salidaId of salidasIds) {
@@ -834,13 +1079,15 @@ window.eliminarTodoInventario = async function() {
             if (delSalError) throw delSalError;
         }
         
-        // 5. Eliminar todo el inventario
-        const { error: delInvError } = await window.supabaseClient
-            .from('inventario')
-            .delete()
-            .neq('id', '00000000-0000-0000-0000-000000000000');
-        
-        if (delInvError) throw delInvError;
+        // 5. Eliminar entradas de producción
+        for (const entradaId of entradasIds) {
+            const { error: delEntError } = await window.supabaseClient
+                .from('produccion')
+                .delete()
+                .eq('id', entradaId);
+            
+            if (delEntError) throw delEntError;
+        }
         
         mostrarExito('Todo el inventario y sus registros asociados han sido eliminados correctamente');
         await cargarInventario();
