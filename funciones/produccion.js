@@ -43,6 +43,44 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (!form) return;
 
+    // Proteger página: redirige a index si no hay sesión activa
+    const usuario = await window.protegerPagina('produccion');
+    if (!usuario) return;
+
+    // Nombre de usuario y logout (igual que dashboard)
+    const userNameEl = document.getElementById('userName');
+    if (userNameEl) userNameEl.textContent = usuario.nombre;
+    const sidebarUserName = document.getElementById('sidebarUserName');
+    if (sidebarUserName) sidebarUserName.textContent = usuario.nombre;
+    const sidebarUserRol = document.getElementById('sidebarUserRol');
+    if (sidebarUserRol) sidebarUserRol.textContent = usuario.rol;
+    const handleLogout = async () => {
+        await window.supabaseClient.auth.signOut();
+        window.location.href = 'index.html';
+    };
+    const logoutBtn = document.getElementById('logoutBtn');
+    const sidebarLogoutBtn = document.getElementById('sidebarLogoutBtn');
+    if (logoutBtn) logoutBtn.addEventListener('click', handleLogout);
+    if (sidebarLogoutBtn) sidebarLogoutBtn.addEventListener('click', handleLogout);
+
+    let esAdmin = false;
+    try {
+        const { data: { session } } = await window.supabaseClient.auth.getSession();
+        if (session) {
+            const { data } = await window.supabaseClient.from('usuarios').select('rol').eq('id', session.user.id).single();
+            esAdmin = data && String(data.rol).trim().toLowerCase() === 'administrador';
+        }
+    } catch (e) {
+        console.error('Error verificando rol produccion:', e);
+    }
+
+    // Ocultar navegación a Usuarios y Facturación para rol Usuario
+    if (!esAdmin) {
+        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"]').forEach(el => {
+            el.style.display = 'none';
+        });
+    }
+
     const precioPollo = document.getElementById('precioPollo');
     const pesoTotalPollo = document.getElementById('pesoTotalPollo');
     const cantPollo = document.getElementById('cantPollo');
@@ -660,7 +698,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <td class="text-center">${totalBultos.toFixed(2)}</td>
                     <td class="text-center">${marinado}</td>
                     ${mostrarMerma}
-                    <td style="text-align:center"><button class="btn btn-secondary btn-sm" onclick="toggleDetalleHistorial(${idx})">Detalle ▾</button></td>
+                    <td style="text-align:center">
+                        <button class="btn btn-secondary btn-sm" onclick="toggleDetalleHistorial(${idx})">Detalle ▾</button>
+                        ${esAdmin ? `<button class="btn btn-danger btn-sm" onclick="eliminarProduccion('${r.id}', '${r.tipo}')" style="margin-left:0.25rem;" title="Eliminar">🗑️</button>` : ''}
+                    </td>
                 `;
                 tbodyHistorialProduccion.appendChild(tr);
 
@@ -714,3 +755,77 @@ document.addEventListener('DOMContentLoaded', async () => {
     modalHistorialProduccion.addEventListener('click', (e) => { if (e.target === modalHistorialProduccion) cerrarHistorial(); });
     if (filtroTipoHistorial) filtroTipoHistorial.addEventListener('change', cargarHistorialProduccion);
 });
+
+// ===== ELIMINAR PRODUCCIÓN EN CASCADA =====
+window.eliminarProduccion = async function(id, tipo) {
+    if (!confirm(`¿Eliminar este registro de ${tipo}? Se eliminará en cascada: ${tipo === 'salida' ? 'salida → entrada' : 'entrada → salidas asociadas'}.`)) return;
+    
+    try {
+        if (tipo === 'salida') {
+            // 1. Obtener la salida para conseguir produccion_entrada_id
+            const { data: salida, error: salError } = await window.supabaseClient
+                .from('produccion')
+                .select('produccion_entrada_id')
+                .eq('id', id)
+                .single();
+            
+            if (salError) throw salError;
+            
+            // 2. Eliminar la salida
+            const { error: delSalError } = await window.supabaseClient
+                .from('produccion')
+                .delete()
+                .eq('id', id);
+            
+            if (delSalError) throw delSalError;
+            
+            // 3. Si tiene entrada asociada, eliminarla también
+            if (salida?.produccion_entrada_id) {
+                const { error: delEntError } = await window.supabaseClient
+                    .from('produccion')
+                    .delete()
+                    .eq('id', salida.produccion_entrada_id);
+                
+                if (delEntError) throw delEntError;
+            }
+            
+            mostrarExito('Salida y entrada asociada eliminadas correctamente');
+        } else {
+            // Es entrada: buscar salidas asociadas y eliminarlas primero
+            const { data: salidas, error: findError } = await window.supabaseClient
+                .from('produccion')
+                .select('id')
+                .eq('produccion_entrada_id', id)
+                .eq('tipo', 'salida');
+            
+            if (findError) throw findError;
+            
+            // Eliminar salidas asociadas
+            if (salidas && salidas.length > 0) {
+                for (const s of salidas) {
+                    const { error: delSalError } = await window.supabaseClient
+                        .from('produccion')
+                        .delete()
+                        .eq('id', s.id);
+                    if (delSalError) throw delSalError;
+                }
+            }
+            
+            // Eliminar la entrada
+            const { error: delEntError } = await window.supabaseClient
+                .from('produccion')
+                .delete()
+                .eq('id', id);
+            
+            if (delEntError) throw delEntError;
+            
+            mostrarExito('Entrada y salidas asociadas eliminadas correctamente');
+        }
+        
+        // Recargar historial
+        await cargarHistorialProduccion();
+    } catch (error) {
+        console.error('Error eliminando producción:', error);
+        mostrarError('Error al eliminar producción');
+    }
+};

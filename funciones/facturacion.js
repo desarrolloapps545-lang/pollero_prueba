@@ -5,12 +5,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     const usuario = await window.protegerPagina('facturacion');
     if (!usuario) return;
 
-    document.getElementById('userName').textContent = usuario.nombre;
-    if (document.getElementById('sidebarUserName')) {
-        document.getElementById('sidebarUserName').textContent = usuario.nombre;
-        if (document.getElementById('sidebarUserRol')) {
-            document.getElementById('sidebarUserRol').textContent = usuario.rol;
-        }
+    const userNameEl = document.getElementById('userName');
+    if (userNameEl) userNameEl.textContent = usuario.nombre;
+    const sidebarUserName = document.getElementById('sidebarUserName');
+    const sidebarUserRol = document.getElementById('sidebarUserRol');
+    if (sidebarUserName) sidebarUserName.textContent = usuario.nombre;
+    if (sidebarUserRol) sidebarUserRol.textContent = usuario.rol;
+
+    const esAdmin = usuario && String(usuario.rol).trim().toLowerCase() === 'administrador';
+    if (!esAdmin) {
+        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"]').forEach(el => {
+            el.style.display = 'none';
+        });
     }
 
     const btnNuevaFactura = document.getElementById('btnNuevaFactura');
@@ -43,7 +49,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (inputFecha) inputFecha.value = hoy;
 
     function parseNumero(s) {
-        return parseFloat(String(s ?? '').replace(/[^0-9.,]/g, '').replace(',', '.')) || 0;
+        const str = String(s ?? '').replace(/[^0-9,]/g, '').replace(',', '.');
+        return parseFloat(str) || 0;
     }
 
     let items = [];
@@ -205,14 +212,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     selectProveedor.addEventListener('change', () => {
-        // Solo limpiar, no cargar hasta que se seleccione fecha
-        selectItemProducto.innerHTML = '<option value="">Seleccione un producto</option>';
-        spanPesoDisp.textContent = '-';
-        spanBultosDisp.textContent = '-';
-        inputPesoVender.value = '';
-        inputBultosVender.value = '';
-        inputPrecio.value = '';
-        inventarioDisponible = {};
+        cargarInventarioParaFactura();
     });
 
     inputFecha.addEventListener('change', cargarInventarioParaFactura);
@@ -251,8 +251,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         spanPesoDisp.textContent = pesoRestante >= 0 ? pesoRestante.toFixed(2) : 0;
         spanBultosDisp.textContent = bultosRestante >= 0 ? bultosRestante.toFixed(2) : 0;
 
-        // Formatear precio por kg y calcular subtotal estimado en tiempo real
-        inputPrecio.value = formatearMonedaCOP(precio);
+        // Calcular subtotal estimado en tiempo real (sin reformatear el input en cada tecla)
         const subtotalEst = peso * precio;
         if (spanItemSubtotal) spanItemSubtotal.textContent = formatearMonedaCOP(subtotalEst);
 
@@ -267,6 +266,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     inputPesoVender.addEventListener('input', validarLimites);
     inputBultosVender.addEventListener('input', validarLimites);
     inputPrecio.addEventListener('input', validarLimites);
+    inputPrecio.addEventListener('blur', () => {
+        const precio = parseNumero(inputPrecio.value);
+        inputPrecio.value = precio ? formatearMonedaCOP(precio) : '';
+        validarLimites();
+    });
 
     btnAgregarItem.addEventListener('click', () => {
         const producto = selectItemProducto.value;
@@ -357,16 +361,19 @@ document.addEventListener('DOMContentLoaded', async () => {
                 listaFacturas.innerHTML = `<p class="text-center" style="color:var(--text-secondary); padding:1rem;">No hay facturas registradas</p>`;
             } else {
                 let html = `<table class="table-wrap">
-                    <thead><tr><th>Fecha</th><th>Cliente</th><th>Proveedor</th><th style="text-align:right">Total</th><th style="text-align:center">Acciones</th></tr></thead>
+                    <thead><tr><th>Fecha Factura</th><th>Cliente</th><th>Proveedor</th><th style="text-align:right">Total</th><th style="text-align:center">Acciones</th></tr></thead>
                     <tbody>`;
                 data.forEach(f => {
+                    // created_at es la fecha de emisión de la factura (fecha_factura)
+                    const fechaFactura = f.created_at ? new Date(f.created_at).toLocaleDateString('es-CO') : '';
                     html += `<tr>
-                        <td>${f.fecha || ''}</td>
+                        <td>${fechaFactura}</td>
                         <td>${escapeHtml(f.cliente || '-')}</td>
                         <td>${escapeHtml(f.proveedor || '-')}</td>
                         <td style="text-align:right" class="text-mono text-primary">${formatearMonedaCOP(parseFloat(f.total || 0))}</td>
                         <td style="text-align:center">
-                            <button class="btn btn-danger btn-sm" onclick="eliminarFactura('${f.id}')">Eliminar</button>
+                            <button class="btn btn-secondary btn-sm" onclick="verFactura('${f.id}')" title="Ver detalles">👁️ Vista</button>
+                            <button class="btn btn-danger btn-sm" onclick="eliminarFactura('${f.id}')" style="margin-left:0.25rem;">Eliminar</button>
                         </td>
                     </tr>`;
                 });
@@ -624,7 +631,116 @@ document.addEventListener('DOMContentLoaded', async () => {
     await cargarClientes();
     await cargarProveedores();
     await cargarFacturas();
-});
+
+    // ===== MODAL VER FACTURA =====
+    const modalVerFactura = document.getElementById('modalVerFactura');
+    const btnCerrarVerFactura = document.getElementById('btnCerrarVerFactura');
+    const btnCerrarModalVerFactura = document.getElementById('cerrarModalVerFactura');
+    const detalleFacturaContenido = document.getElementById('detalleFacturaContenido');
+
+    window.verFactura = async function(id) {
+        try {
+            // Obtener factura completa con todos los datos
+            const { data: factura, error } = await window.supabaseClient
+                .from('facturas')
+                .select('id, created_at, cliente, producto, precio, cantidad, bultos, fecha, proveedor, total')
+                .eq('id', id)
+                .single();
+
+            if (error) throw error;
+            if (!factura) {
+                mostrarError('Factura no encontrada');
+                return;
+            }
+
+            // Parsear arrays JSONB
+            const productos = parseJSONB(factura.producto);
+            const precios = parseJSONB(factura.precio);
+            const cantidades = parseJSONB(factura.cantidad);
+            const bultos = parseJSONB(factura.bultos);
+
+            // Formatear fecha de factura (created_at = fecha de emisión)
+            const fechaFactura = factura.created_at 
+                ? new Date(factura.created_at).toLocaleString('es-CO', { 
+                    year: 'numeric', month: 'long', day: 'numeric', 
+                    hour: '2-digit', minute: '2-digit' 
+                }) 
+                : 'N/A';
+
+            // Generar HTML del detalle
+            let html = `
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.75rem;margin-bottom:1rem;">
+                    <div style="background:#f8fafc;border:1px solid #e9ecef;border-radius:10px;padding:0.85rem;">
+                        <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:.04em;color:#6c757d;margin-bottom:0.35rem;">Fecha</div>
+                        <div style="font-weight:600;color:#2c3e50;">${fechaFactura}</div>
+                    </div>
+                    <div style="background:#f8fafc;border:1px solid #e9ecef;border-radius:10px;padding:0.85rem;">
+                        <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:.04em;color:#6c757d;margin-bottom:0.35rem;">Cliente</div>
+                        <div style="font-weight:600;color:#2c3e50;">${escapeHtml(factura.cliente || '-')}</div>
+                    </div>
+                </div>
+
+                <div style="border:1px solid #e9ecef;border-radius:12px;overflow:hidden;">
+                    <div style="padding:0.85rem 1rem;background:#f8fafc;border-bottom:1px solid #e9ecef;font-weight:700;color:#2c3e50;font-size:0.92rem;">Productos</div>
+                    <div style="overflow-x:auto;">
+                        <table style="width:100%;border-collapse:collapse;font-size:0.88rem;">
+                            <thead>
+                                <tr style="background:#fff;">
+                                    <th style="padding:0.8rem 1rem;text-align:left;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.75rem;text-transform:uppercase;letter-spacing:.04em;">Producto</th>
+                                    <th style="padding:0.8rem 1rem;text-align:center;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.75rem;text-transform:uppercase;letter-spacing:.04em;">Peso (KG)</th>
+                                    <th style="padding:0.8rem 1rem;text-align:center;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.75rem;text-transform:uppercase;letter-spacing:.04em;">Bultos</th>
+                                    <th style="padding:0.8rem 1rem;text-align:right;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.75rem;text-transform:uppercase;letter-spacing:.04em;">Precio/KG</th>
+                                    <th style="padding:0.8rem 1rem;text-align:right;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.75rem;text-transform:uppercase;letter-spacing:.04em;">Subtotal</th>
+                                </tr>
+                            </thead>
+                            <tbody>`;
+
+            productos.forEach((p, i) => {
+                const peso = parseFloat(cantidades[i] || 0);
+                const bulto = parseFloat(bultos[i] || 0);
+                const precio = parseFloat(precios[i] || 0);
+                const subtotal = peso * precio;
+                html += `
+                    <tr>
+                        <td style="padding:0.8rem 1rem;border-bottom:1px solid #f1f3f5;color:#2c3e50;font-weight:500;">${escapeHtml(p)}</td>
+                        <td style="padding:0.8rem 1rem;border-bottom:1px solid #f1f3f5;text-align:center;color:#495057;">${peso.toFixed(2)}</td>
+                        <td style="padding:0.8rem 1rem;border-bottom:1px solid #f1f3f5;text-align:center;color:#495057;">${bulto.toFixed(2)}</td>
+                        <td style="padding:0.8rem 1rem;border-bottom:1px solid #f1f3f5;text-align:right;color:#495057;">${formatearMonedaCOP(precio)}</td>
+                        <td style="padding:0.8rem 1rem;border-bottom:1px solid #f1f3f5;text-align:right;font-weight:700;color:#2c3e50;">${formatearMonedaCOP(subtotal)}</td>
+                    </tr>`;
+            });
+
+            html += `
+                        </tbody>
+                    </table>
+                    </div>
+                </div>
+                <div style="display:flex;justify-content:flex-end;margin-top:1rem;">
+                    <div style="min-width:220px;background:#f8fafc;border:1px solid #e9ecef;border-radius:10px;padding:0.9rem 1rem;">
+                        <div style="font-size:0.75rem;text-transform:uppercase;letter-spacing:.04em;color:#6c757d;margin-bottom:0.25rem;">Total factura</div>
+                        <div style="font-size:1.35rem;font-weight:800;color:#2c3e50;">${formatearMonedaCOP(parseFloat(factura.total || 0))}</div>
+                    </div>
+                </div>
+            `;
+
+            detalleFacturaContenido.innerHTML = html;
+            modalVerFactura.classList.add('show');
+            document.body.style.overflow = 'hidden';
+
+        } catch (error) {
+            console.error('Error cargando factura:', error);
+            mostrarError('Error al cargar detalle de factura');
+        }
+    };
+
+    function cerrarModalVerFactura() {
+        modalVerFactura.classList.remove('show');
+        document.body.style.overflow = '';
+    }
+
+    if (btnCerrarVerFactura) btnCerrarVerFactura.addEventListener('click', cerrarModalVerFactura);
+    if (btnCerrarModalVerFactura) btnCerrarModalVerFactura.addEventListener('click', cerrarModalVerFactura);
+    if (modalVerFactura) modalVerFactura.addEventListener('click', (e) => { if (e.target === modalVerFactura) cerrarModalVerFactura(); });
 
 // Utilidades
 function escapeHtml(text) {
@@ -666,3 +782,12 @@ function mostrarNotificacion(mensaje, tipo) {
         setTimeout(() => notif.remove(), 300);
     }, 3000);
 }
+
+// Exportar funciones globalmente
+window.mostrarExito = mostrarExito;
+window.mostrarError = mostrarError;
+window.mostrarNotificacion = mostrarNotificacion;
+window.formatearMonedaCOP = formatearMonedaCOP;
+window.escapeHtml = escapeHtml;
+window.parseJSONB = parseJSONB;
+});

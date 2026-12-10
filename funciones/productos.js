@@ -6,6 +6,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     if (!btnProductos || !modalProductos || !tbodyProductos) return;
 
+    let esAdmin = false;
+    try {
+        const { data: { session } } = await window.supabaseClient.auth.getSession();
+        if (session) {
+            const { data } = await window.supabaseClient.from('usuarios').select('rol').eq('id', session.user.id).single();
+            esAdmin = data && String(data.rol).trim().toLowerCase() === 'administrador';
+        }
+    } catch (e) {
+        console.error('Error verificando rol productos:', e);
+    }
+
+    if (!esAdmin) {
+        btnProductos.style.display = 'none';
+    }
+
     // Cargar productos al inicio (para llenar el select del formulario)
     await cargarProductos();
 
@@ -113,7 +128,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 // ========================================
 // INVENTARIO - Modal para ver stock actual
 // ========================================
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     const btnVerInventario = document.getElementById('btnVerInventario');
     const modalInventario = document.getElementById('modalInventario');
     const tbodyInventario = document.getElementById('tbodyInventario');
@@ -123,6 +138,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const porcMarinadoTotalInventarioEl = document.getElementById('porcMarinadoTotalInventario');
 
     if (!btnVerInventario || !modalInventario || !tbodyInventario) return;
+
+    let esAdmin = false;
+    try {
+        const { data: { session } } = await window.supabaseClient.auth.getSession();
+        if (session) {
+            const { data } = await window.supabaseClient.from('usuarios').select('rol').eq('id', session.user.id).single();
+            esAdmin = data && String(data.rol).trim().toLowerCase() === 'administrador';
+        }
+    } catch (e) {
+        console.error('Error verificando rol inventario:', e);
+    }
+
+    const btnBorrarTodo = document.querySelector('button[onclick="eliminarTodoInventario()"]');
+    if (btnBorrarTodo && !esAdmin) {
+        btnBorrarTodo.style.display = 'none';
+    }
 
     // Abrir modal y cargar inventario
     btnVerInventario.addEventListener('click', async () => {
@@ -357,6 +388,8 @@ document.addEventListener('DOMContentLoaded', () => {
                         : '0';
 
                     const tr = document.createElement('tr');
+                    const btnEditar = esAdmin ? `<button class="btn btn-secondary btn-sm btn-editar-peso" data-id="${item.id}" data-idx="${idx}">Editar</button>` : '';
+                    const btnEliminar = esAdmin ? `<button class="btn btn-danger btn-sm" onclick="eliminarInventario('${item.id}')" style="margin-left:0.25rem;" title="Eliminar registro y cascada">🗑️</button>` : '';
                     tr.innerHTML = `
                         <td><strong>${escapeHtml(nombre)}</strong></td>
                         <td class="text-mono text-primary" data-id="${item.id}" data-idx="${idx}">${pesoKg}</td>
@@ -365,8 +398,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         <td class="text-center">${escapeHtml(item.proveedor || '-')}</td>
                         <td class="text-center">${item.fecha || '-'}</td>
                         <td class="text-center">
-                            <button class="btn btn-secondary btn-sm btn-editar-peso" data-id="${item.id}" data-idx="${idx}">Editar</button>
+                            ${btnEditar}
                             <button class="btn btn-primary btn-sm btn-guardar-peso" data-id="${item.id}" data-idx="${idx}" style="display:none;margin-left:0.25rem;">Guardar</button>
+                            ${btnEliminar}
                         </td>
                     `;
                     tbodyInventario.appendChild(tr);
@@ -677,3 +711,141 @@ function mostrarNotificacion(mensaje, tipo) {
         setTimeout(() => notif.remove(), 300);
     }, 3000);
 }
+
+// ===== ELIMINAR INVENTARIO EN CASCADA =====
+// Inventario -> Salida produccion (via produccion_salida_id) -> Entrada produccion (via produccion_entrada_id)
+window.eliminarInventario = async function(id) {
+    if (!confirm('¿Eliminar este registro de inventario? Se eliminará en cascada: Inventario → Salida de producción → Entrada de producción.')) return;
+    
+    try {
+        // 1. Obtener el inventario para conseguir produccion_salida_id
+        const { data: inventario, error: invError } = await window.supabaseClient
+            .from('inventario')
+            .select('produccion_salida_id')
+            .eq('id', id)
+            .single();
+        
+        if (invError) throw invError;
+        
+        // 2. Eliminar el inventario
+        const { error: delInvError } = await window.supabaseClient
+            .from('inventario')
+            .delete()
+            .eq('id', id);
+        
+        if (delInvError) throw delInvError;
+        
+        // 3. Si tiene salida asociada, eliminarla y su entrada
+        if (inventario?.produccion_salida_id) {
+            const salidaId = inventario.produccion_salida_id;
+            
+            // 3a. Obtener la salida para conseguir produccion_entrada_id
+            const { data: salida, error: salError } = await window.supabaseClient
+                .from('produccion')
+                .select('produccion_entrada_id')
+                .eq('id', salidaId)
+                .single();
+            
+            if (!salError && salida) {
+                // 3b. Eliminar la salida
+                const { error: delSalError } = await window.supabaseClient
+                    .from('produccion')
+                    .delete()
+                    .eq('id', salidaId);
+                
+                if (delSalError) throw delSalError;
+                
+                // 3c. Si tiene entrada asociada, eliminarla también
+                if (salida.produccion_entrada_id) {
+                    const { error: delEntError } = await window.supabaseClient
+                        .from('produccion')
+                        .delete()
+                        .eq('id', salida.produccion_entrada_id);
+                    
+                    if (delEntError) throw delEntError;
+                }
+            }
+        }
+        
+        mostrarExito('Inventario y registros asociados eliminados correctamente');
+        await cargarInventario();
+    } catch (error) {
+        console.error('Error eliminando inventario:', error);
+        mostrarError('Error al eliminar inventario');
+    }
+};
+
+// ===== ELIMINAR TODO EL INVENTARIO EN CASCADA =====
+window.eliminarTodoInventario = async function() {
+    if (!confirm('¿Estás seguro de que deseas borrar TODO el inventario? Esta acción eliminará todos los registros de inventario, salidas de producción y entradas de producción asociadas. No se puede deshacer.')) return;
+    
+    try {
+        // 1. Obtener todos los registros de inventario para obtener sus produccion_salida_id
+        const { data: inventario, error: invError } = await window.supabaseClient
+            .from('inventario')
+            .select('id, produccion_salida_id');
+        
+        if (invError) throw invError;
+        
+        if (!inventario || inventario.length === 0) {
+            mostrarExito('No hay inventario que eliminar');
+            await cargarInventario();
+            return;
+        }
+        
+        // 2. Recopilar IDs de salidas y entradas a eliminar (cascada)
+        const salidasIds = [];
+        const entradasIds = new Set();
+        
+        for (const item of inventario) {
+            if (item.produccion_salida_id) {
+                salidasIds.push(item.produccion_salida_id);
+                
+                // Obtener la salida para conseguir produccion_entrada_id
+                const { data: salida, error: salError } = await window.supabaseClient
+                    .from('produccion')
+                    .select('produccion_entrada_id')
+                    .eq('id', item.produccion_salida_id)
+                    .single();
+                
+                if (!salError && salida && salida.produccion_entrada_id) {
+                    entradasIds.add(salida.produccion_entrada_id);
+                }
+            }
+        }
+        
+        // 3. Eliminar entradas de producción primero (respectar dependencias)
+        for (const entradaId of entradasIds) {
+            const { error: delEntError } = await window.supabaseClient
+                .from('produccion')
+                .delete()
+                .eq('id', entradaId);
+            
+            if (delEntError) throw delEntError;
+        }
+        
+        // 4. Eliminar salidas de producción
+        for (const salidaId of salidasIds) {
+            const { error: delSalError } = await window.supabaseClient
+                .from('produccion')
+                .delete()
+                .eq('id', salidaId);
+            
+            if (delSalError) throw delSalError;
+        }
+        
+        // 5. Eliminar todo el inventario
+        const { error: delInvError } = await window.supabaseClient
+            .from('inventario')
+            .delete()
+            .neq('id', '00000000-0000-0000-0000-000000000000');
+        
+        if (delInvError) throw delInvError;
+        
+        mostrarExito('Todo el inventario y sus registros asociados han sido eliminados correctamente');
+        await cargarInventario();
+    } catch (error) {
+        console.error('Error eliminando todo el inventario:', error);
+        mostrarError('Error al eliminar todo el inventario');
+    }
+};

@@ -9,15 +9,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('userName').textContent = usuario.nombre;
     document.getElementById('welcomeMessage').textContent = `Bienvenido, ${usuario.nombre}`;
     
-    // Ocultar acceso a Usuarios si no es Administrador
-    const navUsuarios = document.querySelector('.nav-item[data-page="usuarios"]');
-    if (navUsuarios && !window.esAdministrador(usuario)) {
-        navUsuarios.style.display = 'none';
+    // Ocultar acceso a Usuarios y Facturación si no es Administrador
+    const esAdmin = usuario && String(usuario.rol).trim().toLowerCase() === 'administrador';
+    if (!esAdmin) {
+        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"]').forEach(el => {
+            el.style.display = 'none';
+        });
     }
     
     // Manejar cierre de sesión
     document.getElementById('logoutBtn').addEventListener('click', async () => {
         await window.supabaseClient.auth.signOut();
+        window.limpiarCacheUsuario ? window.limpiarCacheUsuario() : null;
         window.location.href = 'index.html';
     });
     

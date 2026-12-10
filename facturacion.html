@@ -183,6 +183,25 @@
         </div>
     </div>
 
+    <!-- Modal Ver Factura -->
+    <div id="modalVerFactura" class="modal-overlay">
+        <div class="modal modal-large" style="max-width:760px;border-radius:16px;overflow:hidden;">
+            <div class="modal-header" style="padding:1rem 1.25rem;border-bottom:1px solid var(--border-color);background:linear-gradient(180deg,#fff,#fafafa);">
+                <div>
+                    <h3 style="margin:0;font-size:1.1rem;">Detalle de Factura</h3>
+                    <p style="margin:0.2rem 0 0;color:var(--text-secondary);font-size:0.82rem;">Resumen de la venta registrada</p>
+                </div>
+                <button class="modal-close" id="cerrarModalVerFactura" style="width:32px;height:32px;border-radius:8px;font-size:1.1rem;line-height:1;">&times;</button>
+            </div>
+            <div class="modal-form" style="max-height:70vh;overflow-y:auto;padding:1.25rem;background:#fff;">
+                <div id="detalleFacturaContenido"></div>
+            </div>
+            <div class="modal-actions" style="padding:0.9rem 1.25rem;border-top:1px solid var(--border-color);background:#fafafa;justify-content:flex-end;">
+                <button type="button" class="btn btn-secondary" id="btnCerrarVerFactura" style="min-width:96px;padding:0.55rem 1rem;font-size:0.9rem;">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="funciones/coneccion.js"></script>
     <script src="funciones/verificacion.js"></script>

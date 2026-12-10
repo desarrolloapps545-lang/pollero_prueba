@@ -1,5 +1,12 @@
 // Login functionality for Pollero app
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+    // Si ya hay sesión activa, redirigir al dashboard
+    const { data: { session } } = await window.supabaseClient.auth.getSession();
+    if (session) {
+        window.location.href = 'dashboard.html';
+        return;
+    }
+
     const loginForm = document.getElementById('loginForm');
     const loginBtn = document.getElementById('loginBtn');
     const btnText = loginBtn.querySelector('.btn-text');
@@ -35,6 +42,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!verification.existe) {
                 // Cerrar sesión si no está registrado en el sistema
                 await window.supabaseClient.auth.signOut();
+                window.limpiarCacheUsuario ? window.limpiarCacheUsuario() : null;
                 throw new Error(verification.error);
             }
             

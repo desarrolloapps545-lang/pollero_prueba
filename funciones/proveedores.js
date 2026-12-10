@@ -1,5 +1,5 @@
 // Proveedores functionality for Pollero app
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
     const btnProveedores = document.getElementById('btnProveedores');
     const modalProveedores = document.getElementById('modalProveedores');
     const tbodyProveedores = document.getElementById('tbodyProveedores');
@@ -9,6 +9,24 @@ document.addEventListener('DOMContentLoaded', () => {
     const nombreProveedor = document.getElementById('nombreProveedor');
 
     if (!btnProveedores || !modalProveedores || !tbodyProveedores) return;
+
+    // Verificar sesión y rol (centralizado en verificacion.js)
+    let esAdmin = false;
+    try {
+        const { data: { session } } = await window.supabaseClient.auth.getSession();
+        if (session) {
+            const { data } = await window.supabaseClient.from('usuarios').select('rol').eq('id', session.user.id).single();
+            esAdmin = data && String(data.rol).trim().toLowerCase() === 'administrador';
+        }
+    } catch (e) {
+        console.error('No se pudo verificar sesión para proveedores:', e);
+    }
+
+    // Solo administradores ven el módulo de proveedores
+    if (!esAdmin) {
+        btnProveedores.style.display = 'none';
+        return;
+    }
 
     // Abrir modal y cargar proveedores
     btnProveedores.addEventListener('click', async () => {

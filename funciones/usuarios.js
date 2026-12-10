@@ -11,13 +11,22 @@ document.addEventListener('DOMContentLoaded', async () => {
         window.location.href = 'dashboard.html';
         return;
     }
+
+    // Ocultar navegación a Usuarios y Facturación para rol Usuario (no debería llegar aquí, pero por seguridad)
+    const esAdmin = window.esAdministrador(usuario);
+    if (!esAdmin) {
+        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"]').forEach(el => {
+            el.style.display = 'none';
+        });
+    }
     
     // Mostrar nombre del usuario
-    document.getElementById('userName').textContent = usuario.nombre;
-    if (document.getElementById('sidebarUserName')) {
-        document.getElementById('sidebarUserName').textContent = usuario.nombre;
-        document.getElementById('sidebarUserRol').textContent = usuario.rol;
-    }
+    const userNameEl = document.getElementById('userName');
+    if (userNameEl) userNameEl.textContent = usuario.nombre;
+    const sidebarUserName = document.getElementById('sidebarUserName');
+    const sidebarUserRol = document.getElementById('sidebarUserRol');
+    if (sidebarUserName) sidebarUserName.textContent = usuario.nombre;
+    if (sidebarUserRol) sidebarUserRol.textContent = usuario.rol;
     
     // Cargar usuarios
     await cargarUsuarios();
@@ -48,11 +57,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         cargarUsuarios();
     }, 300));
     
-    document.getElementById('filterRol').addEventListener('change', () => {
-        paginaActual = 1;
-        cargarUsuarios();
-    });
-    
     // Marcar item activo en navegación
     document.querySelectorAll('.nav-item, .sidebar-nav-item').forEach(item => {
         if (item.dataset.page === 'usuarios') {
@@ -71,32 +75,30 @@ let totalUsuarios = 0;
 // Cargar usuarios
 async function cargarUsuarios() {
     const search = document.getElementById('searchUsuarios').value;
-    const rol = document.getElementById('filterRol').value;
-    
+
     try {
         let query = window.supabaseClient
             .from('usuarios')
             .select('id, nombre, correo, rol, created_at', { count: 'exact' })
-            .order('created_at', { ascending: false })
-            .range((paginaActual - 1) * usuariosPorPagina, paginaActual * usuariosPorPagina - 1);
-        
+            .order('created_at', { ascending: false });
+
         if (search) {
             query = query.or(`nombre.ilike.%${search}%,correo.ilike.%${search}%`);
         }
-        
-        if (rol) {
-            query = query.eq('rol', rol);
-        }
-        
-        const { data, error, count } = await query;
-        
+
+        const { data, error } = await query;
         if (error) throw error;
-        
-        totalUsuarios = count || 0;
-        renderCardsUsuarios(data || []);
-        renderTableUsuarios(data || []);
+
+        const usuariosSolo = (data || []).filter(u => String(u.rol || '').trim().toLowerCase() !== 'administrador');
+
+        totalUsuarios = usuariosSolo.length;
+        const inicio = (paginaActual - 1) * usuariosPorPagina;
+        const pagina = usuariosSolo.slice(inicio, inicio + usuariosPorPagina);
+
+        renderCardsUsuarios(pagina);
+        renderTableUsuarios(pagina);
         renderPaginacionUsuarios();
-        
+
     } catch (error) {
         console.error('Error cargando usuarios:', error);
         mostrarError('Error al cargar usuarios');
@@ -281,7 +283,15 @@ async function guardarUsuario() {
             const updateData = { nombre, correo, rol };
             
             if (password) {
-                const { error: authError } = await window.supabaseClient.auth.admin.updateUserById(id, { password });
+                const { error: authError } = await fetch(`${window.SUPABASE_URL}/functions/v1/update-user-password`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}` },
+                    body: JSON.stringify({ id, password })
+                }).then(async (r) => {
+                    const json = await r.json();
+                    if (!r.ok) throw new Error(json.error || 'Error actualizando contraseña');
+                    return { error: null };
+                });
                 if (authError) throw authError;
             }
             
@@ -293,27 +303,14 @@ async function guardarUsuario() {
             if (error) throw error;
             mostrarExito('Usuario actualizado correctamente');
         } else {
-            const { data: authData, error: authError } = await window.supabaseClient.auth.admin.createUser({
-                email: correo,
-                password: password,
-                email_confirm: true
+            const response = await fetch(`${window.SUPABASE_URL}/functions/v1/create-user`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}` },
+                body: JSON.stringify({ email: correo, password, nombre, rol })
             });
-            
-            if (authError) throw authError;
-            
-            const { error } = await window.supabaseClient
-                .from('usuarios')
-                .insert({
-                    id: authData.user.id,
-                    nombre,
-                    correo,
-                    rol
-                });
-            
-            if (error) {
-                await window.supabaseClient.auth.admin.deleteUser(authData.user.id);
-                throw error;
-            }
+            const json = await response.json();
+            if (!response.ok) throw new Error(json.error || 'Error creando usuario');
+            // La Edge Function ya insertó en la tabla usuarios
             
             mostrarExito('Usuario creado correctamente');
         }
@@ -350,7 +347,15 @@ async function eliminarUsuario(id) {
     if (!confirm('¿Estás seguro de eliminar este usuario?')) return;
     
     try {
-        const { error } = await window.supabaseClient.auth.admin.deleteUser(id);
+        const { error } = await fetch(`${window.SUPABASE_URL}/functions/v1/delete-user`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_PUBLISHABLE_KEY}` },
+            body: JSON.stringify({ id })
+        }).then(async (r) => {
+            const json = await r.json();
+            if (!r.ok) throw new Error(json.error || 'Error eliminando usuario');
+            return { error: null };
+        });
         if (error) throw error;
         
         mostrarExito('Usuario eliminado correctamente');
