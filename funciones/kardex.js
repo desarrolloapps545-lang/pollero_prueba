@@ -1,4 +1,4 @@
-// Kardex (en construcción) - solo sesión, nombre y logout
+// Kardex - Consulta de existencias, peso y valor de inventario
 document.addEventListener('DOMContentLoaded', async () => {
     const usuario = await window.protegerPagina('kardex');
     if (!usuario) return;
@@ -25,4 +25,354 @@ document.addEventListener('DOMContentLoaded', async () => {
     const sidebarLogoutBtn = document.getElementById('sidebarLogoutBtn');
     if (logoutBtn) logoutBtn.addEventListener('click', handleLogout);
     if (sidebarLogoutBtn) sidebarLogoutBtn.addEventListener('click', handleLogout);
+
+    // Elementos del DOM
+    const filterProveedor = document.getElementById('filterProveedor');
+    const filterFecha = document.getElementById('filterFecha');
+    const btnFiltrar = document.getElementById('btnFiltrar');
+    const btnLimpiar = document.getElementById('btnLimpiar');
+    const kardexBody = document.getElementById('kardexBody');
+    const kardexVacio = document.getElementById('kardexVacio');
+    const totalPeso = document.getElementById('totalPeso');
+    const totalBultos = document.getElementById('totalBultos');
+    const totalValor = document.getElementById('totalValor');
+
+    // Modal para precio de UN producto
+    const modalPrecio = document.getElementById('modalPrecio');
+    const modalPrecioTitle = document.getElementById('modalPrecioTitle');
+    const formPrecio = document.getElementById('formPrecio');
+    const inputPrecio = document.getElementById('inputPrecio');
+    const inputProducto = document.getElementById('inputProducto');
+    let currentInventarioId = null;
+    let currentFechaInventario = '';
+    let currentProducto = '';
+    let scrollPosition = 0;
+
+    // Cargar proveedores desde tabla proveedores
+    async function cargarProveedores() {
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('proveedores')
+                .select('proveedor')
+                .order('proveedor');
+
+            if (error) throw error;
+
+            filterProveedor.innerHTML = '<option value="">Seleccione proveedor</option>';
+            data?.forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = p.proveedor;
+                opt.textContent = p.proveedor;
+                filterProveedor.appendChild(opt);
+            });
+        } catch (error) {
+            console.error('Error cargando proveedores:', error);
+        }
+    }
+
+    // Obtener precios de venta guardados en kardex para un inventario_id
+    async function obtenerPreciosGuardados(inventarioId) {
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('kardex')
+                .select('precio_venta')
+                .eq('inventario_id', inventarioId)
+                .order('created_at', { ascending: false })
+                .limit(1);
+
+            if (error) throw error;
+            return data?.[0]?.precio_venta || {};
+        } catch (error) {
+            console.error('Error obteniendo precios guardados:', error);
+            return {};
+        }
+    }
+
+    // Cargar y mostrar kardex
+    async function cargarKardex() {
+        const proveedor = filterProveedor.value;
+        const fecha = filterFecha.value;
+
+        if (!proveedor || !fecha) {
+            kardexBody.innerHTML = '';
+            kardexVacio.style.display = 'block';
+            kardexVacio.innerHTML = '<p>Seleccione un proveedor y una fecha</p>';
+        actualizarResumen(0, 0, 0);
+            return;
+        }
+
+        kardexBody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 2rem;">Cargando...</td></tr>';
+        kardexVacio.style.display = 'none';
+
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('inventario')
+                .select('id, producto, peso, bultos, porcentajes, peso_total, fecha, proveedor')
+                .eq('proveedor', proveedor)
+                .eq('fecha', fecha)
+                .order('created_at', { ascending: false });
+
+            if (error) throw error;
+
+            if (!data || data.length === 0) {
+                kardexBody.innerHTML = '';
+                kardexVacio.style.display = 'block';
+                kardexVacio.innerHTML = '<p>No hay inventario para este proveedor en esta fecha</p>';
+        actualizarResumen(0, 0, 0);
+                return;
+            }
+
+            // Para cada registro de inventario, obtener precios guardados
+            const datosConPrecios = await Promise.all(data.map(async item => {
+                const preciosGuardados = await obtenerPreciosGuardados(item.id);
+                return { ...item, preciosGuardados };
+            }));
+
+            renderKardex(datosConPrecios);
+
+        } catch (error) {
+            console.error('Error cargando kardex:', error);
+            kardexBody.innerHTML = `<tr><td colspan="8" style="text-align: center; padding: 2rem; color: var(--danger);">Error: ${error.message}</td></tr>`;
+            kardexVacio.style.display = 'none';
+        }
+    }
+
+    function renderKardex(datos) {
+        kardexBody.innerHTML = '';
+
+        let totalPesoAcum = 0;
+        let totalBultosAcum = 0;
+        let totalValorAcum = 0;
+
+        datos.forEach(item => {
+            const productos = item.producto || [];
+            const pesos = item.peso || [];
+            const bultos = item.bultos || [];
+            const porcentajes = item.porcentajes || [];
+            const preciosGuardados = item.preciosGuardados || {};
+
+            productos.forEach((producto, index) => {
+                const peso = parseFloat(pesos[index]) || 0;
+                const bulto = parseInt(bultos[index]) || 0;
+                const porcentaje = parseFloat(porcentajes[index]) || 0;
+                const precio = parseFloat(preciosGuardados[producto]) || 0;
+                const valor = peso * precio;
+
+                totalPesoAcum += peso;
+                totalBultosAcum += bulto;
+                totalValorAcum += valor;
+
+                const row = document.createElement('tr');
+                const tienePrecio = precio > 0;
+                const btnHtml = tienePrecio 
+                    ? `<span class="precio-existente">$${precio.toFixed(2)}/kg</span>`
+                    : `<button type="button" class="btn btn-sm btn-primary btn-precio" data-inventario-id="${item.id}" data-fecha="${formatearFecha(item.fecha)}" data-producto="${escapeHtml(producto)}">Definir precio</button>`;
+
+                row.innerHTML = `
+                    <td>${formatearFecha(item.fecha)}</td>
+                    <td>${escapeHtml(item.proveedor)}</td>
+                    <td>${escapeHtml(producto)}</td>
+                    <td>${peso.toFixed(2)}</td>
+                    <td>${bulto}</td>
+                    <td>${porcentaje.toFixed(1)}%</td>
+                    <td>${btnHtml}</td>
+                    <td>${valor > 0 ? '$' + valor.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}) : '<span style="color: var(--text-secondary);">—</span>'}</td>
+                `;
+                kardexBody.appendChild(row);
+            });
+        });
+
+        // Event delegation para botones de precio (evita problemas de scope)
+        kardexBody.querySelectorAll('.btn-precio').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const inventarioId = e.currentTarget.dataset.inventarioId;
+                const fecha = e.currentTarget.dataset.fecha;
+                const producto = e.currentTarget.dataset.producto;
+                abrirModalPrecio(inventarioId, fecha, producto);
+            });
+        });
+
+        actualizarResumen(totalPesoAcum, totalBultosAcum, totalValorAcum);
+        kardexVacio.style.display = datos.length === 0 ? 'block' : 'none';
+    }
+
+    function actualizarResumen(peso, bultos, valor) {
+        totalPeso.textContent = peso.toFixed(2);
+        totalBultos.textContent = bultos.toLocaleString();
+        totalValor.textContent = '$' + valor.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    }
+
+    function formatearFecha(fechaStr) {
+        if (!fechaStr) return '';
+        const fecha = new Date(fechaStr + 'T00:00:00');
+        return fecha.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    // Modal para definir precio de UN producto
+    function abrirModalPrecio(inventarioId, fechaInventario, producto) {
+        currentInventarioId = inventarioId;
+        currentFechaInventario = fechaInventario;
+        currentProducto = producto;
+
+        // Guardar posición de scroll
+        scrollPosition = window.scrollY || document.documentElement.scrollTop;
+
+        modalPrecioTitle.textContent = `Precio de venta - ${producto}`;
+        inputProducto.value = producto;
+        inputPrecio.value = '';
+        
+        modalPrecio.style.display = 'flex';
+        // Forzar reflow antes de agregar clase show para animación
+        modalPrecio.offsetHeight;
+        modalPrecio.classList.add('show');
+        
+        // Bloquear scroll del body PERO mantener posición
+        document.body.style.overflow = 'hidden';
+        document.body.style.position = 'fixed';
+        document.body.style.top = `-${scrollPosition}px`;
+        document.body.style.width = '100%';
+        
+        // Focus después de que el modal se muestre
+        setTimeout(() => inputPrecio.focus(), 50);
+    }
+
+    function cerrarModalPrecio() {
+        modalPrecio.classList.remove('show');
+        // Esperar transición antes de ocultar
+        setTimeout(() => {
+            modalPrecio.style.display = 'none';
+        }, 200);
+        
+        // Restaurar scroll
+        document.body.style.overflow = '';
+        document.body.style.position = '';
+        document.body.style.top = '';
+        document.body.style.width = '';
+        window.scrollTo(0, scrollPosition);
+        
+        currentInventarioId = null;
+        currentFechaInventario = '';
+        currentProducto = '';
+    }
+
+    // Exponer globalmente para compatibilidad (aunque usamos event delegation)
+    window.abrirModalPrecio = abrirModalPrecio;
+    window.cerrarModalPrecio = cerrarModalPrecio;
+
+    // Guardar precio - acumula en el jsonb precio_venta del registro kardex
+    formPrecio.addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        if (!currentInventarioId || !currentProducto) return;
+
+        const precio = parseFloat(inputPrecio.value);
+        if (isNaN(precio) || precio <= 0) {
+            mostrarError('Ingrese un precio válido mayor a 0');
+            return;
+        }
+
+        try {
+            // 1. Buscar si ya existe registro kardex para este inventario_id
+            const { data: existing, error: findError } = await window.supabaseClient
+                .from('kardex')
+                .select('id, precio_venta')
+                .eq('inventario_id', currentInventarioId)
+                .order('created_at', { ascending: false })
+                .limit(1);
+
+            if (findError) throw findError;
+
+            let precioVentaActual = {};
+
+            if (existing && existing.length > 0) {
+                // Ya existe registro: obtener precio_venta actual y agregar nuevo producto
+                precioVentaActual = existing[0].precio_venta || {};
+                const kardexId = existing[0].id;
+
+                // Agregar/actualizar el precio del producto actual
+                precioVentaActual[currentProducto] = precio;
+
+                // Actualizar el registro existente
+                const { error: updateError } = await window.supabaseClient
+                    .from('kardex')
+                    .update({ precio_venta: precioVentaActual })
+                    .eq('id', kardexId);
+
+                if (updateError) throw updateError;
+            } else {
+                // No existe: crear nuevo registro con el primer producto
+                precioVentaActual[currentProducto] = precio;
+
+                const { error: insertError } = await window.supabaseClient
+                    .from('kardex')
+                    .insert([{
+                        inventario_id: currentInventarioId,
+                        precio_venta: precioVentaActual,
+                        fecha_inventario: currentFechaInventario
+                    }]);
+
+                if (insertError) throw insertError;
+            }
+
+            mostrarExito(`Precio guardado: ${currentProducto} = $${precio.toFixed(2)}/kg`);
+            cerrarModalPrecio();
+            await cargarKardex();
+
+        } catch (error) {
+            console.error('Error guardando precio:', error);
+            mostrarError('Error al guardar precio: ' + error.message);
+        }
+    });
+
+    // Event listeners
+    btnFiltrar.addEventListener('click', cargarKardex);
+    btnLimpiar.addEventListener('click', () => {
+        filterProveedor.value = '';
+        filterFecha.value = '';
+        kardexBody.innerHTML = '';
+        kardexVacio.style.display = 'block';
+        kardexVacio.innerHTML = '<p>Seleccione un proveedor y una fecha</p>';
+        actualizarResumen(0, 0, 0);
+    });
+
+    // Cerrar modal al click fuera
+    modalPrecio.addEventListener('click', (e) => {
+        if (e.target === modalPrecio) cerrarModalPrecio();
+    });
+
+    // Enter en input precio
+    inputPrecio.addEventListener('keypress', (e) => {
+        if (e.key === 'Enter') formPrecio.dispatchEvent(new Event('submit'));
+    });
+
+    // Inicializar
+    await cargarProveedores();
+    const hoy = new Date().toISOString().split('T')[0];
+    filterFecha.value = hoy;
 });
+
+function mostrarExito(mensaje) {
+    mostrarNotificacion(mensaje, 'success');
+}
+
+function mostrarError(mensaje) {
+    mostrarNotificacion(mensaje, 'error');
+}
+
+function mostrarNotificacion(mensaje, tipo) {
+    const notif = document.createElement('div');
+    notif.className = `notificacion notificacion-${tipo}`;
+    notif.textContent = mensaje;
+    document.body.appendChild(notif);
+    requestAnimationFrame(() => notif.classList.add('show'));
+    setTimeout(() => {
+        notif.classList.remove('show');
+        setTimeout(() => notif.remove(), 300);
+    }, 3000);
+}

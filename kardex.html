@@ -31,6 +31,7 @@
                 <div class="sidebar-user">
                     <div class="sidebar-user-info">
                         <div class="sidebar-user-name" id="sidebarUserName">Usuario</div>
+                        <div class="sidebar-user-rol" id="sidebarUserRol"></div>
                     </div>
                     <button id="sidebarLogoutBtn" class="btn btn-secondary btn-sm" style="width: 100%; margin-top: 0.5rem;">Cerrar Sesión</button>
                 </div>
@@ -39,14 +40,79 @@
 
         <main class="dashboard-main">
             <div class="dashboard-content">
-                <div class="under-construction">
-                    <div class="construction-icon">🚧</div>
-                    <h2>📋 Kardex</h2>
-                    <p class="construction-text">En construcción...</p>
-                    <div class="construction-details">
-                        <span>👷‍♂️ Construyendo el módulo de kardex</span>
-                        <span>🔨 Próximamente: movimientos, stock, reportes</span>
-                        <span>⚙️ Trazabilidad completa de inventario</span>
+                <!-- Filtros -->
+                <div class="card" style="margin-bottom: 1.5rem;">
+                    <div class="card-header">
+                        <h3 class="card-title">📋 Kardex de Inventario</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="form-row" style="gap: 1rem; flex-wrap: wrap; align-items: end;">
+                            <div class="form-group" style="flex: 1; min-width: 220px;">
+                                <label for="filterProveedor" class="form-label">Proveedor</label>
+                                <select id="filterProveedor" class="form-select">
+                                    <option value="">Seleccione proveedor</option>
+                                </select>
+                            </div>
+                            <div class="form-group" style="flex: 1; min-width: 180px;">
+                                <label for="filterFecha" class="form-label">Fecha de inventario</label>
+                                <input type="date" id="filterFecha" class="form-input">
+                            </div>
+                            <button id="btnFiltrar" class="btn btn-primary" style="height: fit-content;">🔍 Consultar</button>
+                            <button id="btnLimpiar" class="btn btn-secondary" style="height: fit-content;">🧹 Limpiar</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Resumen Totales -->
+                <div class="card" style="margin-bottom: 1.5rem;">
+                    <div class="card-header">
+                        <h3 class="card-title">📊 Resumen General</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="stats-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem;">
+                            <div class="stat-card" style="background: var(--bg-tertiary); padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
+                                <div class="stat-label" style="font-size: 0.875rem; color: var(--text-secondary);">Total Peso (kg)</div>
+                                <div class="stat-value" id="totalPeso" style="font-size: 1.5rem; font-weight: 700; color: var(--primary);">0.00</div>
+                            </div>
+                            <div class="stat-card" style="background: var(--bg-tertiary); padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
+                                <div class="stat-label" style="font-size: 0.875rem; color: var(--text-secondary);">Total Bultos</div>
+                                <div class="stat-value" id="totalBultos" style="font-size: 1.5rem; font-weight: 700; color: var(--success);">0</div>
+                            </div>
+                            <div class="stat-card" style="background: var(--bg-tertiary); padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
+                                <div class="stat-label" style="font-size: 0.875rem; color: var(--text-secondary);">Valor Total ($)</div>
+                                <div class="stat-value" id="totalValor" style="font-size: 1.5rem; font-weight: 700; color: var(--warning);">$0.00</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tabla Kardex -->
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="card-title">📦 Detalle de Inventario</h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="data-table-wrapper" id="tableKardex" role="region" aria-label="Tabla de kardex" style="display: block;">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Fecha</th>
+                                        <th>Proveedor</th>
+                                        <th>Producto</th>
+                                        <th>Peso (kg)</th>
+                                        <th>Bultos</th>
+                                        <th>% Marinado</th>
+                                        <th>Precio Venta ($/kg)</th>
+                                        <th>Valor ($)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="kardexBody">
+                                </tbody>
+                            </table>
+                        </div>
+                        <div id="kardexVacio" style="display: block; text-align: center; padding: 3rem; color: var(--text-secondary);">
+                            <p>Seleccione un proveedor y una fecha para consultar el inventario</p>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -59,6 +125,34 @@
             <a href="facturacion.html" class="nav-item" data-page="facturacion"><span class="nav-icon">💰</span><span class="nav-label">Facturación</span></a>
             <a href="kardex.html" class="nav-item" data-page="kardex"><span class="nav-icon">📋</span><span class="nav-label">Kardex</span></a>
         </nav>
+    </div>
+
+    <!-- Modal para definir precio de UN producto -->
+    <div id="modalPrecio" class="modal-overlay" style="display: none;">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 id="modalPrecioTitle">Definir precio de venta</h3>
+                <button type="button" class="modal-close" onclick="cerrarModalPrecio()">&times;</button>
+            </div>
+            <form id="formPrecio" class="modal-form">
+                <div class="form-section">
+                    <div class="form-group">
+                        <label class="form-label" style="font-weight: 600;">Producto:</label>
+                        <input type="text" id="inputProducto" class="form-input" readonly style="background: var(--bg-tertiary); color: var(--text-primary); font-weight: 500;">
+                    </div>
+                </div>
+                <div class="form-section">
+                    <div class="form-group">
+                        <label for="inputPrecio" class="form-label">Precio de venta ($/kg)</label>
+                        <input type="number" id="inputPrecio" class="form-input" step="0.01" min="0.01" placeholder="Ej: 12500.00" required autofocus>
+                    </div>
+                </div>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-secondary" onclick="cerrarModalPrecio()">Cancelar</button>
+                    <button type="submit" class="btn btn-primary">💾 Guardar precio</button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
