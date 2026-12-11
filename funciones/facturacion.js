@@ -422,6 +422,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <td style="text-align:right" class="text-mono text-primary">${formatearMonedaCOP(parseFloat(f.total || 0))}</td>
                         <td style="text-align:center">
                             <button class="btn btn-secondary btn-sm" onclick="verFactura('${f.id}')" title="Ver detalles">👝︝ Vista</button>
+                            <button class="btn btn-primary btn-sm" onclick="descargarFacturaPDF('${f.id}')" title="Descargar PDF" style="margin-left:0.25rem;">⬇ PDF</button>
                             <button class="btn btn-danger btn-sm" onclick="eliminarFactura('${f.id}')" style="margin-left:0.25rem;">Eliminar</button>
                         </td>
                     </tr>`;
@@ -793,6 +794,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             `;
 
             detalleFacturaContenido.innerHTML = html;
+            detalleFacturaContenido.dataset.facturaId = factura.id;
             modalVerFactura.classList.add('show');
             document.body.style.overflow = 'hidden';
 
@@ -811,7 +813,139 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (btnCerrarModalVerFactura) btnCerrarModalVerFactura.addEventListener('click', cerrarModalVerFactura);
     if (modalVerFactura) modalVerFactura.addEventListener('click', (e) => { if (e.target === modalVerFactura) cerrarModalVerFactura(); });
 
-// Utilidades
+    // Descargar PDF de la factura desde el modal ver factura
+    const btnDescargarPDF = document.getElementById('btnDescargarPDF');
+    if (btnDescargarPDF) {
+        btnDescargarPDF.addEventListener('click', async () => {
+            const facturaId = detalleFacturaContenido.dataset.facturaId;
+            if (!facturaId) { mostrarError('No se pudo identificar la factura'); return; }
+            await descargarFacturaPDF(facturaId);
+        });
+    }
+
+    // Descargar factura en PDF
+    window.descargarFacturaPDF = async function(id) {
+        try {
+            const { data: factura, error } = await window.supabaseClient
+                .from('facturas')
+                .select('id, created_at, cliente, producto, precio, cantidad, bultos, fecha, proveedor, total')
+                .eq('id', id)
+                .single();
+
+            if (error) throw error;
+            if (!factura) { mostrarError('Factura no encontrada'); return; }
+
+            const productos = parseJSONB(factura.producto);
+            const precios = parseJSONB(factura.precio);
+            const cantidades = parseJSONB(factura.cantidad);
+            const bultosArr = parseJSONB(factura.bultos);
+
+            const fechaFactura = factura.created_at
+                ? new Date(factura.created_at).toLocaleString('es-CO', {
+                    year: 'numeric', month: 'long', day: 'numeric',
+                    hour: '2-digit', minute: '2-digit'
+                })
+                : 'N/A';
+
+            // Generar HTML del ticket/factura
+            const printContainer = document.createElement('div');
+            printContainer.style.fontFamily = 'Segoe UI, system-ui, sans-serif';
+            printContainer.style.fontSize = '11px';
+            printContainer.style.color = '#1a1a1a';
+            printContainer.style.padding = '16px';
+            printContainer.style.width = '210mm';
+            printContainer.style.background = '#fff';
+            printContainer.style.border = '1px solid #ddd';
+
+            printContainer.innerHTML = `
+                <div style="text-align:center;margin-bottom:12px;border-bottom:3px solid #2c3e50;padding-bottom:12px;">
+                    <div style="font-size:20px;font-weight:800;letter-spacing:2px;">🐔 POLLERO</div>
+                    <div style="font-size:9px;color:#666;text-transform:uppercase;letter-spacing:1px;">Sistema de Inventario y Producción</div>
+                    <div style="font-size:9px;color:#666;">FACTURA DE VENTA</div>
+                </div>
+
+                <div style="display:flex;justify-content:space-between;margin:14px 0 10px 0;font-size:10px;">
+                    <div>
+                        <div style="font-weight:700;">Fecha:</div>
+                        <div>${fechaFactura}</div>
+                    </div>
+                    <div>
+                        <div style="font-weight:700;">Factura #:</div>
+                        <div>${factura.id}</div>
+                    </div>
+                    <div>
+                        <div style="font-weight:700;">Cliente:</div>
+                        <div>${escapeHtml(factura.cliente || '-')}</div>
+                    </div>
+                    <div>
+                        <div style="font-weight:700;">Proveedor:</div>
+                        <div>${escapeHtml(factura.proveedor || '-')}</div>
+                    </div>
+                </div>
+
+                <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:10px;">
+                    <thead>
+                        <tr style="background:#f4f6f8;">
+                            <th style="padding:6px 4px;text-align:left;border:1px solid #ccc;font-size:9px;color:#555;">Producto</th>
+                            <th style="padding:6px 4px;text-align:center;border:1px solid #ccc;font-size:9px;color:#555;">Peso (KG)</th>
+                            <th style="padding:6px 4px;text-align:center;border:1px solid #ccc;font-size:9px;color:#555;">Bultos</th>
+                            <th style="padding:6px 4px;text-align:right;border:1px solid #ccc;font-size:9px;color:#555;">Precio/KG</th>
+                            <th style="padding:6px 4px;text-align:right;border:1px solid #ccc;font-size:9px;color:#555;">Subtotal</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${productos.map((p, i) => {
+                            const peso = parseFloat(cantidades[i] || 0);
+                            const bulto = parseFloat(bultosArr[i] || 0);
+                            const precio = parseFloat(precios[i] || 0);
+                            const subtotal = peso * precio;
+                            return `<tr>
+                                <td style="padding:5px 4px;border:1px solid #ccc;font-size:9px;">${escapeHtml(p)}</td>
+                                <td style="padding:5px 4px;text-align:center;border:1px solid #ccc;font-size:9px;">${peso.toFixed(2)}</td>
+                                <td style="padding:5px 4px;text-align:center;border:1px solid #ccc;font-size:9px;">${bulto.toFixed(2)}</td>
+                                <td style="padding:5px 4px;text-align:right;border:1px solid #ccc;font-size:9px;">${formatearMonedaCOP(precio)}</td>
+                                <td style="padding:5px 4px;text-align:right;border:1px solid #ccc;font-size:9px;font-weight:700;">${formatearMonedaCOP(subtotal)}</td>
+                            </tr>`;
+                        }).join('')}
+                    </tbody>
+                </table>
+
+                <div style="margin-top:14px;display:flex;justify-content:flex-end;">
+                    <div style="text-align:right;">
+                        <div style="font-size:9px;color:#666;text-transform:uppercase;">Total factura</div>
+                        <div style="font-size:16px;font-weight:800;color:#2c3e50;">${formatearMonedaCOP(parseFloat(factura.total || 0))}</div>
+                    </div>
+                </div>
+
+                <div style="margin-top:20px;border-top:1px solid #ccc;padding-top:8px;font-size:8px;color:#888;text-align:center;">
+                    Gracias por su compra - Sistema Pollero
+                </div>
+            `;
+
+            document.body.appendChild(printContainer);
+
+            const jsPDF = window.jspdf.jsPDF || window.jspdf;
+            const canvas = await html2canvas(printContainer, { scale: 2, logging: false, useCORS: true });
+            const imgData = canvas.toDataURL('image/png');
+            const imgWidth = canvas.width;
+            const imgHeight = canvas.height;
+            const pdf = new jsPDF({
+                orientation: 'p',
+                unit: 'mm',
+                format: 'a4'
+            });
+            const pdfWidth = pdf.internal.pageSize.getWidth();
+            const pdfHeight = (imgHeight * pdfWidth) / imgWidth;
+            pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
+            pdf.save(`Factura_${factura.id}.pdf`);
+
+            document.body.removeChild(printContainer);
+            mostrarExito('Factura descargada en PDF');
+        } catch (error) {
+            console.error('Error descargando PDF:', error);
+            mostrarError('Error al descargar PDF de la factura');
+        }
+    };
 function escapeHtml(text) {
     const div = document.createElement('div');
     div.textContent = text;
