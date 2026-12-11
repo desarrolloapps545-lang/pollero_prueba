@@ -2,28 +2,27 @@
 document.addEventListener('DOMContentLoaded', async () => {
     // Verificar sesión y permisos
     const usuario = await window.protegerPagina('dashboard');
-    
     if (!usuario) return;
-    
+
     // Mostrar nombre del usuario
     document.getElementById('userName').textContent = usuario.nombre;
     document.getElementById('welcomeMessage').textContent = `Bienvenido, ${usuario.nombre}`;
-    
-    // Ocultar módulos restringidos si no es Administrador (mantener barra de navegación)
+
+    // Ocultar módulos restringidos si no es Administrador
     const esAdmin = usuario && String(usuario.rol).trim().toLowerCase() === 'administrador';
     if (!esAdmin) {
         document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"], [data-page="kardex"], [data-page="finanzas"]').forEach(el => {
             el.style.display = 'none';
         });
     }
-    
+
     // Manejar cierre de sesión
     document.getElementById('logoutBtn').addEventListener('click', async () => {
         await window.supabaseClient.auth.signOut();
         window.limpiarCacheUsuario ? window.limpiarCacheUsuario() : null;
         window.location.href = 'index.html';
     });
-    
+
     // Marcar item activo en navegación inferior
     document.querySelectorAll('.nav-item').forEach(item => {
         if (item.dataset.page === 'dashboard') {
@@ -32,4 +31,528 @@ document.addEventListener('DOMContentLoaded', async () => {
             item.classList.remove('active');
         }
     });
+
+    // ========== FILTROS GLOBALES ==========
+    const filtrosGlobales = document.getElementById('filtrosGlobales');
+    const filtroFechaDesde = document.getElementById('filtroFechaDesde');
+    const filtroFechaHasta = document.getElementById('filtroFechaHasta');
+    const filtroProveedorGlobal = document.getElementById('filtroProveedorGlobal');
+    const btnAplicarFiltros = document.getElementById('btnAplicarFiltros');
+    const btnLimpiarFiltros = document.getElementById('btnLimpiarFiltros');
+
+    // Estado de filtros
+    let filtros = {
+        fechaDesde: '',
+        fechaHasta: '',
+        proveedor: ''
+    };
+
+    // Cargar proveedores para el filtro global
+    async function cargarProveedoresFiltro() {
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('proveedores')
+                .select('proveedor')
+                .order('proveedor', { ascending: true });
+            if (error) throw error;
+            filtroProveedorGlobal.innerHTML = '<option value="">Seleccionar proveedor</option>';
+            (data || []).forEach(p => {
+                if (!p.proveedor) return;
+                const opt = document.createElement('option');
+                opt.value = p.proveedor;
+                opt.textContent = p.proveedor;
+                filtroProveedorGlobal.appendChild(opt);
+            });
+        } catch (error) {
+            console.error('Error cargando proveedores filtro:', error);
+        }
+    }
+
+    // Mostrar/ocultar filtros y cargar datos iniciales
+    filtrosGlobales.style.display = '';
+    cargarProveedoresFiltro();
+
+    btnAplicarFiltros.addEventListener('click', () => {
+        filtros.fechaDesde = filtroFechaDesde.value || '';
+        filtros.fechaHasta = filtroFechaHasta.value || '';
+        filtros.proveedor = filtroProveedorGlobal.value || '';
+        cargarTodosLosInformes();
+    });
+
+    btnLimpiarFiltros.addEventListener('click', () => {
+        filtroFechaDesde.value = '';
+        filtroFechaHasta.value = '';
+        filtroProveedorGlobal.value = '';
+        filtros.fechaDesde = '';
+        filtros.fechaHasta = '';
+        filtros.proveedor = '';
+    });
+
+    // Pestañas
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const tabPanels = document.querySelectorAll('.tab-panel');
+
+    tabBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const tab = btn.dataset.tab;
+            tabBtns.forEach(b => b.classList.remove('active'));
+            tabPanels.forEach(p => p.classList.remove('active'));
+            btn.classList.add('active');
+            document.getElementById(tab).classList.add('active');
+        });
+    });
+
+    // ========== UTILIDADES ==========
+    function parseJSONB(val) {
+        if (Array.isArray(val)) return val;
+        if (typeof val === 'string') {
+            try { return JSON.parse(val); } catch { return []; }
+        }
+        return [];
+    }
+
+    function parseNumero(s) {
+        const str = String(s ?? '').replace(/[^0-9,.-]/g, '').replace(',', '.');
+        return parseFloat(str) || 0;
+    }
+
+    function formatearMoneda(valor) {
+        return new Intl.NumberFormat('es-CO', {
+            style: 'currency', currency: 'COP', minimumFractionDigits: 0
+        }).format(valor || 0);
+    }
+
+    function formatearFecha(fechaStr) {
+        if (!fechaStr) return '';
+        const fecha = new Date(fechaStr + 'T00:00:00');
+        return fecha.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    }
+
+    function fechaDentroRango(fechaStr) {
+        if (!filtros.fechaDesde && !filtros.fechaHasta) return true;
+        if (!fechaStr) return false;
+        const f = new Date(fechaStr + 'T00:00:00').getTime();
+        const desde = filtros.fechaDesde ? new Date(filtros.fechaDesde + 'T00:00:00').getTime() : -Infinity;
+        const hasta = filtros.fechaHasta ? new Date(filtros.fechaHasta + 'T00:00:00').getTime() : Infinity;
+        return f >= desde && f <= hasta;
+    }
+
+    function coincideProveedor(prov) {
+        if (!filtros.proveedor) return true;
+        return prov === filtros.proveedor;
+    }
+
+    // ========== CARGA DE TODOS LOS INFORMES ==========
+    async function cargarTodosLosInformes() {
+        if (!filtros.fechaDesde) return;
+        await cargarInformeVentasClientes();
+        await cargarInformeGastosFechas();
+        await cargarInformeVentasProductos();
+        await cargarInformeComprasProveedor();
+    }
+
+    // ========== 1. VENTAS POR CLIENTES ==========
+    async function cargarInformeVentasClientes() {
+        const tbody = document.getElementById('tbodyVentasClientes');
+        const tfoot = document.getElementById('tfootVentasClientes');
+        const vacio = document.getElementById('vacíoVentasClientes');
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:2rem;">Cargando...</td></tr>';
+        vacio.style.display = 'none';
+
+        try {
+            let query = window.supabaseClient
+                .from('facturas')
+                .select('cliente, producto, cantidad, total, fecha, proveedor')
+                .order('created_at', { ascending: false });
+
+            const { data, error } = await query;
+            if (error) throw error;
+
+            const facturas = (data || []).filter(f => fechaDentroRango(f.fecha) && coincideProveedor(f.proveedor));
+
+            if (!facturas || facturas.length === 0) {
+                tbody.innerHTML = '';
+                vacio.style.display = 'block';
+                tfoot.innerHTML = '';
+                return;
+            }
+
+            // Agrupar por cliente
+            const porCliente = {};
+            facturas.forEach(f => {
+                const cliente = f.cliente || 'Sin cliente';
+                const cantidades = parseJSONB(f.cantidad);
+                let kg = 0;
+                cantidades.forEach(c => { kg += parseFloat(c?.valor ?? c ?? 0) || 0; });
+
+                if (!porCliente[cliente]) {
+                    porCliente[cliente] = { facturas: 0, kg: 0, total: 0 };
+                }
+                porCliente[cliente].facturas++;
+                porCliente[cliente].kg += kg;
+                porCliente[cliente].total += parseFloat(f.total) || 0;
+            });
+
+            tbody.innerHTML = '';
+            let totalFacturas = 0, totalKg = 0, totalVenta = 0;
+            Object.entries(porCliente).sort((a, b) => b[1].total - a[1].total).forEach(([cliente, d]) => {
+                totalFacturas += d.facturas;
+                totalKg += d.kg;
+                totalVenta += d.total;
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${escapeHtml(cliente)}</td>
+                    <td class="text-center">${d.facturas}</td>
+                    <td class="text-center">${d.kg.toFixed(2)}</td>
+                    <td class="text-right">${formatearMoneda(d.total)}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            tfoot.innerHTML = `
+                <tr>
+                    <td><strong>Total</strong></td>
+                    <td class="text-center"><strong>${totalFacturas}</strong></td>
+                    <td class="text-center"><strong>${totalKg.toFixed(2)}</strong></td>
+                    <td class="text-right"><strong>${formatearMoneda(totalVenta)}</strong></td>
+                </tr>
+            `;
+            vacio.style.display = 'none';
+        } catch (error) {
+            console.error('Error ventas por clientes:', error);
+            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:2rem;color:var(--danger);">Error: ${error.message}</td></tr>`;
+            vacio.style.display = 'none';
+        }
+    }
+
+    // ========== 2. GASTOS POR FECHAS ==========
+    async function cargarInformeGastosFechas() {
+        const tbody = document.getElementById('tbodyGastosFechas');
+        const tfoot = document.getElementById('tfootGastosFechas');
+        const vacio = document.getElementById('vacíoGastosFechas');
+        tbody.innerHTML = '<tr><td colspan="11" style="text-align:center;padding:2rem;">Cargando...</td></tr>';
+        vacio.style.display = 'none';
+
+        try {
+            let query = window.supabaseClient
+                .from('finanzas')
+                .select('fecha, proveedor, categoria, valor_egresos')
+                .order('fecha', { ascending: false });
+
+            const { data, error } = await query;
+            if (error) throw error;
+
+            const gastos = (data || []).filter(g => fechaDentroRango(g.fecha) && coincideProveedor(g.proveedor));
+
+            if (!gastos || gastos.length === 0) {
+                tbody.innerHTML = '';
+                vacio.style.display = 'block';
+                tfoot.innerHTML = '';
+                return;
+            }
+
+            const categorias = ['marinado', 'nomina', 'arriendo', 'carro', 'gasolina', 'salmuera', 'sacos'];
+
+            tbody.innerHTML = '';
+            let totales = { marinado: 0, nomina: 0, arriendo: 0, carro: 0, gasolina: 0, salmuera: 0, sacos: 0, total: 0 };
+
+            gastos.forEach(g => {
+                const catData = JSON.parse(g.categoria || '{}');
+                const egresos = parseFloat(g.valor_egresos) || 0;
+                const fila = [
+                    formatearFecha(g.fecha),
+                    escapeHtml(g.proveedor || '-'),
+                    parseFloat(catData.marinado) || 0,
+                    parseFloat(catData.nomina) || 0,
+                    parseFloat(catData.arriendo) || 0,
+                    parseFloat(catData.carro) || 0,
+                    parseFloat(catData.gasolina) || 0,
+                    parseFloat(catData.salmuera) || 0,
+                    parseFloat(catData.sacos) || 0,
+                    egresos
+                ];
+                categorias.forEach((c, i) => { totales[c] += fila[i + 2]; });
+                totales.total += egresos;
+
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${fila[0]}</td>
+                    <td>${fila[1]}</td>
+                    <td class="text-right">${fila[2].toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                    <td class="text-right">${fila[3].toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                    <td class="text-right">${fila[4].toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                    <td class="text-right">${fila[5].toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                    <td class="text-right">${fila[6].toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                    <td class="text-right">${fila[7].toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                    <td class="text-right">${fila[8].toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                    <td class="text-right">${fila[9].toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            tfoot.innerHTML = `
+                <tr>
+                    <td><strong>Total</strong></td><td></td>
+                    <td class="text-right"><strong>${totales.marinado.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</strong></td>
+                    <td class="text-right"><strong>${totales.nomina.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</strong></td>
+                    <td class="text-right"><strong>${totales.arriendo.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</strong></td>
+                    <td class="text-right"><strong>${totales.carro.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</strong></td>
+                    <td class="text-right"><strong>${totales.gasolina.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</strong></td>
+                    <td class="text-right"><strong>${totales.salmuera.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</strong></td>
+                    <td class="text-right"><strong>${totales.sacos.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</strong></td>
+                    <td class="text-right"><strong>${totales.total.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</strong></td>
+                </tr>
+            `;
+            vacio.style.display = 'none';
+        } catch (error) {
+            console.error('Error gastos por fechas:', error);
+            tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;padding:2rem;color:var(--danger);">Error: ${error.message}</td></tr>`;
+            vacio.style.display = 'none';
+        }
+    }
+
+    // ========== 3. VENTAS POR PRODUCTOS ==========
+    async function cargarInformeVentasProductos() {
+        const tbody = document.getElementById('tbodyVentasProductos');
+        const tfoot = document.getElementById('tfootVentasProductos');
+        const vacio = document.getElementById('vacíoVentasProductos');
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:2rem;">Cargando...</td></tr>';
+        vacio.style.display = 'none';
+
+        try {
+            let query = window.supabaseClient
+                .from('facturas')
+                .select('producto, precio, cantidad, bultos, total, fecha, proveedor')
+                .order('created_at', { ascending: false });
+
+            const { data, error } = await query;
+            if (error) throw error;
+
+            const facturas = (data || []).filter(f => fechaDentroRango(f.fecha) && coincideProveedor(f.proveedor));
+
+            if (!facturas || facturas.length === 0) {
+                tbody.innerHTML = '';
+                vacio.style.display = 'block';
+                tfoot.innerHTML = '';
+                return;
+            }
+
+            const porProducto = {};
+            facturas.forEach(f => {
+                const productos = parseJSONB(f.producto);
+                const precios = parseJSONB(f.precio);
+                const cantidades = parseJSONB(f.cantidad);
+                const bultos = parseJSONB(f.bultos);
+
+                productos.forEach((prod, idx) => {
+                    const kg = parseFloat(cantidades[idx]?.valor ?? cantidades[idx] ?? 0) || 0;
+                    const cant = parseFloat(cantidades[idx]?.valor ?? cantidades[idx] ?? 0) || 0;
+                    const bult = parseFloat(bultos[idx]?.valor ?? bultos[idx] ?? 0) || 0;
+                    const precio = parseFloat(precios[idx]?.valor ?? precios[idx] ?? 0) || 0;
+                    const subtotal = precio * cant;
+
+                    if (!porProducto[prod]) {
+                        porProducto[prod] = { kg: 0, cantidad: 0, bultos: 0, total: 0 };
+                    }
+                    porProducto[prod].kg += kg;
+                    porProducto[prod].cantidad += cant;
+                    porProducto[prod].bultos += bult;
+                    porProducto[prod].total += subtotal;
+                });
+            });
+
+            tbody.innerHTML = '';
+            let totalKg = 0, totalCant = 0, totalBultos = 0, totalVenta = 0;
+            Object.entries(porProducto).sort((a, b) => b[1].total - a[1].total).forEach(([prod, d]) => {
+                totalKg += d.kg;
+                totalCant += d.cantidad;
+                totalBultos += d.bultos;
+                totalVenta += d.total;
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${escapeHtml(prod)}</td>
+                    <td class="text-center">${d.kg.toFixed(2)}</td>
+                    <td class="text-center">${d.cantidad.toFixed(2)}</td>
+                    <td class="text-center">${d.bultos.toFixed(2)}</td>
+                    <td class="text-right">${formatearMoneda(d.total)}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            tfoot.innerHTML = `
+                <tr>
+                    <td><strong>Total</strong></td>
+                    <td class="text-center"><strong>${totalKg.toFixed(2)}</strong></td>
+                    <td class="text-center"><strong>${totalCant.toFixed(2)}</strong></td>
+                    <td class="text-center"><strong>${totalBultos.toFixed(2)}</strong></td>
+                    <td class="text-right"><strong>${formatearMoneda(totalVenta)}</strong></td>
+                </tr>
+            `;
+            vacio.style.display = 'none';
+        } catch (error) {
+            console.error('Error ventas por productos:', error);
+            tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--danger);">Error: ${error.message}</td></tr>`;
+            vacio.style.display = 'none';
+        }
+    }
+
+    // ========== 4. COMPRAS POR PROVEEDOR ==========
+    async function cargarInformeComprasProveedor() {
+        const tbody = document.getElementById('tbodyComprasProveedor');
+        const tfoot = document.getElementById('tfootComprasProveedor');
+        const vacio = document.getElementById('vacíoComprasProveedor');
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:2rem;">Cargando...</td></tr>';
+        vacio.style.display = 'none';
+
+        try {
+            let query = window.supabaseClient
+                .from('produccion')
+                .select('producto, peso, cantidad, bultos, fecha_produccion, proveedor')
+                .eq('tipo', 'entrada')
+                .order('fecha_produccion', { ascending: false });
+
+            const { data, error } = await query;
+            if (error) throw error;
+
+            const entradas = (data || []).filter(e => fechaDentroRango(e.fecha_produccion) && coincideProveedor(e.proveedor));
+
+            if (!entradas || entradas.length === 0) {
+                tbody.innerHTML = '';
+                vacio.style.display = 'block';
+                tfoot.innerHTML = '';
+                return;
+            }
+
+            const porProveedor = {};
+            entradas.forEach(e => {
+                const proveedor = e.proveedor || 'Sin proveedor';
+                const pesos = parseJSONB(e.peso);
+                const bultosArr = parseJSONB(e.bultos);
+                let kg = 0, bult = 0;
+                pesos.forEach(p => { kg += parseFloat(p?.valor ?? p ?? 0) || 0; });
+                bultosArr.forEach(b => { bult += parseFloat(b?.valor ?? b ?? 0) || 0; });
+
+                if (!porProveedor[proveedor]) {
+                    porProveedor[proveedor] = { entradas: 0, kg: 0, bultos: 0 };
+                }
+                porProveedor[proveedor].entradas++;
+                porProveedor[proveedor].kg += kg;
+                porProveedor[proveedor].bultos += bult;
+            });
+
+            tbody.innerHTML = '';
+            let totalEntradas = 0, totalKg = 0, totalBultos = 0;
+            Object.entries(porProveedor).sort((a, b) => b[1].kg - a[1].kg).forEach(([prov, d]) => {
+                totalEntradas += d.entradas;
+                totalKg += d.kg;
+                totalBultos += d.bultos;
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td>${escapeHtml(prov)}</td>
+                    <td class="text-center">${d.entradas}</td>
+                    <td class="text-center">${d.kg.toFixed(2)}</td>
+                    <td class="text-center">${d.bultos.toFixed(2)}</td>
+                    <td class="text-right">${formatearMoneda(d.kg)}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            tfoot.innerHTML = `
+                <tr>
+                    <td><strong>Total</strong></td>
+                    <td class="text-center"><strong>${totalEntradas}</strong></td>
+                    <td class="text-center"><strong>${totalKg.toFixed(2)}</strong></td>
+                    <td class="text-center"><strong>${totalBultos.toFixed(2)}</strong></td>
+                    <td class="text-right"><strong>${formatearMoneda(totalKg)}</strong></td>
+                </tr>
+            `;
+            vacio.style.display = 'none';
+        } catch (error) {
+            console.error('Error compras por proveedor:', error);
+            tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:2rem;color:var(--danger);">Error: ${error.message}</td></tr>`;
+            vacio.style.display = 'none';
+        }
+    }
+
+    // ========== DESCARGAR REPORTE CSV ==========
+    window.descargarReporte = function(tabId) {
+        let tbodyId, headers, nombre;
+        switch (tabId) {
+            case 'informeVentasClientes':
+                tbodyId = 'tbodyVentasClientes';
+                headers = ['Cliente', 'Facturas', 'Kg Vendidos', 'Total Vendido'];
+                nombre = 'ventas_por_clientes';
+                break;
+            case 'informeGastosFechas':
+                tbodyId = 'tbodyGastosFechas';
+                headers = ['Fecha', 'Proveedor', 'Marinado', 'Nomina', 'Arriendo', 'Carro', 'Gasolina', 'Salmuera', 'Sacos', 'Total Egresos'];
+                nombre = 'gastos_por_fechas';
+                break;
+            case 'informeVentasProductos':
+                tbodyId = 'tbodyVentasProductos';
+                headers = ['Producto', 'Kg Vendidos', 'Cantidad', 'Bultos', 'Total Vendido'];
+                nombre = 'ventas_por_productos';
+                break;
+            case 'informeComprasProveedor':
+                tbodyId = 'tbodyComprasProveedor';
+                headers = ['Proveedor', 'Entradas', 'Kg Comprados', 'Bultos', 'Total Compra'];
+                nombre = 'compras_por_proveedor';
+                break;
+            default:
+                return;
+        }
+
+        const tbody = document.getElementById(tbodyId);
+        if (!tbody || !tbody.querySelector('tr')) {
+            mostrarError('No hay datos para descargar');
+            return;
+        }
+
+        const filas = [headers.map(h => `"${h}"`).join(',')];
+        tbody.querySelectorAll('tr').forEach(tr => {
+            const celdas = Array.from(tr.querySelectorAll('td'));
+            if (celdas.length === 0) return;
+            const valores = celdas.map(td => {
+                let texto = td.textContent.trim().replace(/\$/g, '').replace(/\./g, '');
+                if (/[",\n]/.test(texto)) {
+                    texto = '"' + texto.replace(/"/g, '""') + '"';
+                }
+                return texto;
+            });
+            filas.push(valores.join(','));
+        });
+
+        const contenido = '\uFEFF' + filas.join('\n');
+        const blob = new Blob([contenido], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${nombre}_${filtros.fechaDesde}_${filtros.fechaHasta}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    };
+
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    function mostrarError(mensaje) {
+        mostrarNotificacion(mensaje, 'error');
+    }
+
+    function mostrarNotificacion(mensaje, tipo) {
+        const notif = document.createElement('div');
+        notif.className = `notificacion notificacion-${tipo}`;
+        notif.textContent = mensaje;
+        document.body.appendChild(notif);
+        requestAnimationFrame(() => notif.classList.add('show'));
+        setTimeout(() => {
+            notif.classList.remove('show');
+            setTimeout(() => notif.remove(), 300);
+        }, 3000);
+    }
 });

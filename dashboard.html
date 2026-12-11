@@ -62,9 +62,148 @@
         <!-- Main Content -->
         <main class="dashboard-main">
             <div class="dashboard-content">
-                <h2>Bienvenido</h2>
-                <p id="welcomeMessage">Cargando...</p>
-                
+                <h2>📊 Informes</h2>
+                <p id="welcomeMessage">Selecciona un informe y aplica los filtros para cruzar los datos.</p>
+
+                <!-- Filtros globales de fecha -->
+                <div class="filters-bar" id="filtrosGlobales" style="display:none;">
+                    <div class="filter-row">
+                        <div class="filter-box">
+                            <label class="form-label">Fecha desde</label>
+                            <input type="date" id="filtroFechaDesde" class="filter-date">
+                        </div>
+                        <div class="filter-box">
+                            <label class="form-label">Fecha hasta</label>
+                            <input type="date" id="filtroFechaHasta" class="filter-date">
+                        </div>
+                        <div class="filter-box">
+                            <label class="form-label">Proveedor</label>
+                            <select id="filtroProveedorGlobal" class="filter-select">
+                                <option value="">Todos los proveedores</option>
+                            </select>
+                        </div>
+                        <button id="btnAplicarFiltros" class="btn btn-primary btn-sm">Aplicar filtros</button>
+                        <button id="btnLimpiarFiltros" class="btn btn-secondary btn-sm">Limpiar</button>
+                    </div>
+                </div>
+
+                <!-- Pestañas de informes -->
+                <div class="reportes-tabs">
+                    <div class="tab-buttons">
+                        <button class="tab-btn active" data-tab="informeVentasClientes">💰 Ventas por Clientes</button>
+                        <button class="tab-btn" data-tab="informeGastosFechas">💸 Gastos por Fechas</button>
+                        <button class="tab-btn" data-tab="informeVentasProductos">📦 Ventas por Productos</button>
+                        <button class="tab-btn" data-tab="informeComprasProveedor">🏭 Compras por Proveedor</button>
+                    </div>
+
+                    <!-- 1. Ventas por Clientes -->
+                    <div id="informeVentasClientes" class="tab-panel active">
+                        <div class="report-header">
+                            <h3>Ventas por Clientes</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="descargarReporte('informeVentasClientes')">📥 CSV</button>
+                        </div>
+                        <div class="table-container">
+                            <div class="data-table-wrapper" id="wrapVentasClientes">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Cliente</th>
+                                            <th class="text-center">Facturas</th>
+                                            <th class="text-center">Kg Vendidos</th>
+                                            <th class="text-right">Total Vendido</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbodyVentasClientes"></tbody>
+                                    <tfoot id="tfootVentasClientes"></tfoot>
+                                </table>
+                            </div>
+                            <div id="vacíoVentasClientes" class="finanzas-empty" style="display:none;"><p>No hay ventas en el rango filtrado.</p></div>
+                        </div>
+                    </div>
+
+                    <!-- 2. Gastos por Fechas -->
+                    <div id="informeGastosFechas" class="tab-panel">
+                        <div class="report-header">
+                            <h3>Gastos por Fechas</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="descargarReporte('informeGastosFechas')">📥 CSV</button>
+                        </div>
+                        <div class="table-container">
+                            <div class="data-table-wrapper" id="wrapGastosFechas">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Fecha</th>
+                                            <th>Proveedor</th>
+                                            <th class="text-right">Marinado</th>
+                                            <th class="text-right">Nomina</th>
+                                            <th class="text-right">Arriendo</th>
+                                            <th class="text-right">Carro</th>
+                                            <th class="text-right">Gasolina</th>
+                                            <th class="text-right">Salmuera</th>
+                                            <th class="text-right">Sacos</th>
+                                            <th class="text-right">Total Egresos</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbodyGastosFechas"></tbody>
+                                    <tfoot id="tfootGastosFechas"></tfoot>
+                                </table>
+                            </div>
+                            <div id="vacíoGastosFechas" class="finanzas-empty" style="display:none;"><p>No hay gastos en el rango filtrado.</p></div>
+                        </div>
+                    </div>
+
+                    <!-- 3. Ventas por Productos -->
+                    <div id="informeVentasProductos" class="tab-panel">
+                        <div class="report-header">
+                            <h3>Ventas por Productos</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="descargarReporte('informeVentasProductos')">📥 CSV</button>
+                        </div>
+                        <div class="table-container">
+                            <div class="data-table-wrapper" id="wrapVentasProductos">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Producto</th>
+                                            <th class="text-center">Kg Vendidos</th>
+                                            <th class="text-center">Cantidad</th>
+                                            <th class="text-center">Bultos</th>
+                                            <th class="text-right">Total Vendido</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbodyVentasProductos"></tbody>
+                                    <tfoot id="tfootVentasProductos"></tfoot>
+                                </table>
+                            </div>
+                            <div id="vacíoVentasProductos" class="finanzas-empty" style="display:none;"><p>No hay ventas de productos en el rango filtrado.</p></div>
+                        </div>
+                    </div>
+
+                    <!-- 4. Compras por Proveedor -->
+                    <div id="informeComprasProveedor" class="tab-panel">
+                        <div class="report-header">
+                            <h3>Compras por Proveedor</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="descargarReporte('informeComprasProveedor')">📥 CSV</button>
+                        </div>
+                        <div class="table-container">
+                            <div class="data-table-wrapper" id="wrapComprasProveedor">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Proveedor</th>
+                                            <th class="text-center">Entradas</th>
+                                            <th class="text-center">Kg Comprados</th>
+                                            <th class="text-center">Bultos</th>
+                                            <th class="text-right">Total Compra</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbodyComprasProveedor"></tbody>
+                                    <tfoot id="tfootComprasProveedor"></tfoot>
+                                </table>
+                            </div>
+                            <div id="vacíoComprasProveedor" class="finanzas-empty" style="display:none;"><p>No hay compras en el rango filtrado.</p></div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </main>
 

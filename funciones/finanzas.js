@@ -31,6 +31,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const finProveedor = document.getElementById('finProveedor');
     const btnConsultar = document.getElementById('btnConsultarFinanzas');
     const btnLimpiar = document.getElementById('btnLimpiarFinanzas');
+    const btnDescargar = document.getElementById('btnDescargarFinanzas');
     const totalIngresos = document.getElementById('totalIngresos');
     const totalEgresos = document.getElementById('totalEgresos');
     const balanceNeto = document.getElementById('balanceNeto');
@@ -486,6 +487,86 @@ document.addEventListener('DOMContentLoaded', async () => {
         ventasProductoVacio.style.display = productos.length === 0 ? 'block' : 'none';
     }
 
+    // ========== DESCARGAR CSV ==========
+    function tablaToCSV(tableBodyId, headers) {
+        const tbody = document.getElementById(tableBodyId);
+        if (!tbody || !tbody.querySelector('tr')) return null;
+
+        const filas = [];
+        // Cabecera
+        filas.push(headers.map(h => `"${h}"`).join(','));
+
+        // Datos
+        tbody.querySelectorAll('tr').forEach(tr => {
+            const celdas = Array.from(tr.querySelectorAll('td'));
+            if (celdas.length === 0) return;
+            const valores = celdas.map(td => {
+                let texto = td.textContent.trim();
+                // Escape comillas y comas
+                if (/[",\n]/.test(texto)) {
+                    texto = '"' + texto.replace(/"/g, '""') + '"';
+                }
+                return texto;
+            });
+            filas.push(valores.join(','));
+        });
+
+        return filas.join('\n');
+    }
+
+    function descargarFinanzasCSV() {
+        const fecha = finFecha.value || 'sin_fecha';
+        const proveedor = finProveedor.value || 'todos';
+        const nombreArchivo = `finanzas_${fecha}_${proveedor.replace(/[^a-zA-Z0-9]/g, '_')}.csv`;
+
+        const partes = [];
+
+        // 1. Gastos registrados
+        const csvGastos = tablaToCSV('tbodyGastos', ['Fecha', 'Proveedor', 'Marinado', 'Nomina', 'Arriendo', 'Carro', 'Gasolina', 'Salmuera', 'Sacos', 'Total Egresos']);
+        if (csvGastos) {
+            partes.push('--- GASTOS REGISTRADOS ---\n' + csvGastos + '\n');
+        }
+
+        // 2. Ventas por día
+        const csvVentasDia = tablaToCSV('tbodyVentasDia', ['Fecha', 'Facturas', 'Kg Vendidos', 'Total Día']);
+        if (csvVentasDia) {
+            partes.push('--- VENTAS POR DÍA ---\n' + csvVentasDia + '\n');
+        }
+
+        // 3. Detalle de ventas por producto
+        const csvVentasProd = tablaToCSV('tbodyVentasProducto', ['Producto', 'Kg Vendidos', 'Cantidad', 'Bultos', 'Total']);
+        if (csvVentasProd) {
+            partes.push('--- DETALLE VENTAS POR PRODUCTO ---\n' + csvVentasProd + '\n');
+        }
+
+        // 4. Resumen del día
+        const resumen = [
+            'Ingresos (Ventas)', totalIngresos ? totalIngresos.textContent : '0',
+            'Egresos (Gastos)', totalEgresos ? totalEgresos.textContent : '0',
+            'Balance Neto', balanceNeto ? balanceNeto.textContent : '0'
+        ];
+        const filasResumen = ['Resumen del Día', '', '', ''];
+        filasResumen.push(resumen.join(','));
+        partes.push('--- RESUMEN DEL DÍA ---\nIngresos (Ventas),Egresos (Gastos),Balance Neto\n' + resumen.filter((_, i) => i % 2 === 1).join(',') + '\n');
+
+        const contenido = partes.join('\n');
+        if (!contenido.trim()) {
+            mostrarError('No hay información para descargar');
+            return;
+        }
+
+        const bom = '\uFEFF'; // UTF-8 BOM para Excel
+        const blob = new Blob([bom + contenido], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nombreArchivo;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
     // ========== EVENTOS ==========
     btnConsultar.addEventListener('click', async () => {
         const fecha = finFecha.value;
@@ -504,6 +585,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         await calcularGastosFijos();
         await consultarFinanzas();
     });
+    btnDescargar.addEventListener('click', descargarFinanzasCSV);
     btnLimpiar.addEventListener('click', () => {
         finFecha.value = hoy;
         finProveedor.value = '';

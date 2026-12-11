@@ -608,14 +608,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const nuevosBultos = [...bultosArr];
 
                 nuevosPesos[idxProd] = parseFloat((pesoDisponible - pesoADescontar).toFixed(2));
-                nuevosCantidades[idxProd] = parseFloat((parseFloat(cantidades[idxProd] || 0) - pesoADescontar).toFixed(2));
                 nuevosBultos[idxProd] = parseFloat((bultosDisponibles - bultosADescontar).toFixed(2));
 
                 const { error: updError } = await window.supabaseClient
                     .from('inventario')
                     .update({
                         peso: nuevosPesos,
-                        cantidad: nuevosCantidades,
                         bultos: nuevosBultos
                     })
                     .eq('id', fila.id);
@@ -623,7 +621,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (updError) throw updError;
 
                 fila.peso = nuevosPesos;
-                fila.cantidad = nuevosCantidades;
                 fila.bultos = nuevosBultos;
 
                 pesoRestante = parseFloat((pesoRestante - pesoADescontar).toFixed(2));
@@ -664,25 +661,21 @@ document.addEventListener('DOMContentLoaded', async () => {
                     const bultosArrFila = parseJSONB(fila.bultos);
 
                     const nuevosPesos = [...pesos];
-                    const nuevosCantidades = [...cantidadesArr];
                     const nuevosBultos = [...bultosArrFila];
 
                     nuevosPesos[idxProd] = parseFloat((parseFloat(pesos[idxProd] || 0) + cantidad).toFixed(2));
-                    nuevosCantidades[idxProd] = parseFloat((parseFloat(cantidadesArr[idxProd] || 0) + cantidad).toFixed(2));
                     nuevosBultos[idxProd] = parseFloat((parseFloat(bultosArrFila[idxProd] || 0) + bultosItem).toFixed(2));
 
                     const { error: updError } = await window.supabaseClient
                         .from('inventario')
                         .update({
                             peso: nuevosPesos,
-                            cantidad: nuevosCantidades,
                             bultos: nuevosBultos
                         })
                         .eq('id', fila.id);
 
                     if (updError) throw updError;
                     fila.peso = nuevosPesos;
-                    fila.cantidad = nuevosCantidades;
                     fila.bultos = nuevosBultos;
                     break;
                 }
