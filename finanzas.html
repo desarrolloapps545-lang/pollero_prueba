@@ -5,6 +5,122 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Pollero - Finanzas</title>
     <link rel="stylesheet" href="estilos/responsivo.css">
+    <style>
+        /* Mejoras visuales para Finanzas */
+        .finanzas-card {
+            border: 1px solid var(--border-color);
+            border-radius: var(--border-radius);
+            background: var(--card-background);
+            box-shadow: var(--shadow);
+            margin-bottom: 1.5rem;
+            overflow: hidden;
+        }
+        .finanzas-card-header {
+            background: var(--bg-tertiary);
+            padding: 1rem 1.25rem;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .finanzas-card-title {
+            margin: 0;
+            font-size: 1rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .finanzas-card-body {
+            padding: 1.25rem;
+        }
+        .finanzas-filter-row {
+            display: flex;
+            gap: 1rem;
+            flex-wrap: wrap;
+            align-items: end;
+        }
+        .finanzas-stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 1rem;
+        }
+        .finanzas-stat-card {
+            background: var(--bg-secondary);
+            padding: 1.25rem;
+            border-radius: var(--border-radius-sm);
+            border: 1px solid var(--border-color);
+            text-align: center;
+        }
+        .finanzas-stat-label {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 0.5rem;
+            display: block;
+        }
+        .finanzas-stat-value {
+            font-size: 1.75rem;
+            font-weight: 800;
+            margin: 0;
+        }
+        .finanzas-table-wrapper {
+            overflow-x: auto;
+            border-radius: var(--border-radius-sm);
+            border: 1px solid var(--border-color);
+        }
+        .finanzas-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.85rem;
+        }
+        .finanzas-table th {
+            background: var(--bg-tertiary);
+            font-weight: 600;
+            color: var(--text-primary);
+            text-align: center;
+            padding: 0.875rem 1rem;
+            border-bottom: 1px solid var(--border-color);
+            white-space: nowrap;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+        }
+        .finanzas-table td {
+            padding: 0.875rem 1rem;
+            border-bottom: 1px solid var(--border-color);
+            vertical-align: middle;
+            color: var(--text-primary);
+        }
+        .finanzas-table tr:last-child td {
+            border-bottom: none;
+        }
+        .finanzas-table tr:hover td {
+            background: var(--bg-secondary);
+        }
+        /* Alineacion por extremo: primera columna izquierda, ultima derecha, resto centrado */
+        .finanzas-table th:first-child,
+        .finanzas-table td:first-child {
+            text-align: left;
+        }
+        .finanzas-table th:last-child,
+        .finanzas-table td:last-child {
+            text-align: right;
+        }
+        .finanzas-table th:not(:first-child):not(:last-child),
+        .finanzas-table td:not(:first-child):not(:last-child) {
+            text-align: center;
+        }
+        .text-right { text-align: right; }
+        .text-center { text-align: center; }
+        .finanzas-empty {
+            text-align: center;
+            padding: 3rem;
+            color: var(--text-secondary);
+        }
+    </style>
 </head>
 <body>
     <div class="dashboard-container">
@@ -30,11 +146,7 @@
             </nav>
             <div class="sidebar-footer">
                 <div class="sidebar-user">
-                    <div class="sidebar-user-info">
-                        <div class="sidebar-user-name" id="sidebarUserName">Usuario</div>
-                        <div class="sidebar-user-rol" id="sidebarUserRol"></div>
-                    </div>
-                    <button id="sidebarLogoutBtn" class="btn btn-secondary btn-sm" style="width: 100%; margin-top: 0.5rem;">Cerrar Sesión</button>
+                    <button id="sidebarLogoutBtn" class="btn btn-secondary btn-sm" style="width: 100%;">Cerrar Sesión</button>
                 </div>
             </div>
         </aside>
@@ -42,106 +154,115 @@
         <main class="dashboard-main">
             <div class="dashboard-content">
                 <!-- Filtro único por fecha -->
-                <div class="card" style="margin-bottom: 1.5rem; border: 1px solid var(--border-color);">
-                    <div class="card-header">
-                        <h3 class="card-title">📊 Reporte Financiero por Día</h3>
+                <div class="finanzas-card">
+                    <div class="finanzas-card-header">
+                        <h3 class="finanzas-card-title">📊 Reporte Financiero por Día</h3>
                     </div>
-                    <div class="card-body">
-                        <div class="form-row" style="gap: 1rem; flex-wrap: wrap; align-items: end;">
-                            <div class="form-group" style="flex: 1; min-width: 200px;">
+                    <div class="finanzas-card-body">
+                        <div class="finanzas-filter-row">
+                            <div class="form-group" style="flex: 1; min-width: 200px; margin-bottom: 0;">
                                 <label for="finFecha" class="form-label">Fecha</label>
                                 <input type="date" id="finFecha" class="form-input">
                             </div>
-                            <div class="form-group" style="flex: 1; min-width: 200px;">
+                            <div class="form-group" style="flex: 1; min-width: 200px; margin-bottom: 0;">
                                 <label for="finProveedor" class="form-label">Proveedor</label>
                                 <select id="finProveedor" class="form-input">
-                                    <option value="">Todos los proveedores</option>
+                                    <option value="">Seleccione proveedor</option>
                                 </select>
                             </div>
-                            <button id="btnConsultarFinanzas" class="btn btn-primary" style="height: fit-content;">🔍 Consultar</button>
-                            <button id="btnLimpiarFinanzas" class="btn btn-secondary" style="height: fit-content;">🧹 Limpiar</button>
+                            <button id="btnConsultarFinanzas" class="btn btn-primary">🔍 Consultar</button>
+                            <button id="btnLimpiarFinanzas" class="btn btn-secondary">🧹 Limpiar</button>
                         </div>
                     </div>
                 </div>
 
-                <!-- Formulario Registro Gasto -->
-                <div class="card" style="margin-bottom: 1.5rem; border: 1px solid var(--border-color);">
-                    <div class="card-header">
-                        <h4 class="card-title">➕ Registrar Gasto</h4>
+                <!-- Formulario Registro Gastos Fijos -->
+                <div class="finanzas-card">
+                    <div class="finanzas-card-header">
+                        <h4 class="finanzas-card-title">💸 Gastos Fijos</h4>
                     </div>
-                    <div class="card-body">
+                    <div class="finanzas-card-body">
                         <form id="formGasto" class="modal-form">
-                            <div class="form-row" style="gap: 1rem; flex-wrap: wrap;">
-                                <div class="form-group" style="flex: 1; min-width: 200px;">
-                                    <label for="gastoFecha" class="form-label">Fecha</label>
-                                    <input type="date" id="gastoFecha" class="form-input" required>
+                            <div class="finanzas-filter-row">
+                                <div class="form-group" style="flex: 1; min-width: 130px; margin-bottom: 0;">
+                                    <label class="form-label">🍗 Marinado</label>
+                                    <input type="text" id="gastoMarinado" class="form-input" readonly>
                                 </div>
-                                <div class="form-group" style="flex: 1; min-width: 220px;">
-                                    <label for="gastoCategoria" class="form-label">Categoría</label>
-                                    <select id="gastoCategoria" class="form-input" required>
-                                        <option value="">Seleccione categoría</option>
-                                        <option value="alimentacion">🍗 Alimentación</option>
-                                        <option value="medicamentos">💊 Medicamentos</option>
-                                        <option value="servicios">💡 Servicios</option>
-                                        <option value="transporte">🚚 Transporte</option>
-                                        <option value="mano_obra">👷 Mano de obra</option>
-                                        <option value="mantenimiento">🔧 Mantenimiento</option>
-                                        <option value="otros">📦 Otros</option>
-                                    </select>
+                                <div class="form-group" style="flex: 1; min-width: 130px; margin-bottom: 0;">
+                                    <label class="form-label">👥 Nomina</label>
+                                    <input type="text" id="gastoNomina" class="form-input" readonly>
                                 </div>
-                                <div class="form-group" style="flex: 1; min-width: 180px;">
-                                    <label for="gastoMonto" class="form-label">Monto ($)</label>
-                                    <input type="number" id="gastoMonto" class="form-input" step="0.01" min="0.01" placeholder="0.00" required>
+                                <div class="form-group" style="flex: 1; min-width: 130px; margin-bottom: 0;">
+                                    <label class="form-label">🏠 Arriendo</label>
+                                    <input type="text" id="gastoArriendo" class="form-input" readonly>
                                 </div>
-                                <div class="form-group" style="flex: 1; min-width: 250px;">
-                                    <label for="gastoDescripcion" class="form-label">Descripción</label>
-                                    <input type="text" id="gastoDescripcion" class="form-input" placeholder="Detalle del gasto">
+                                <div class="form-group" style="flex: 1; min-width: 130px; margin-bottom: 0;">
+                                    <label class="form-label">🚗 Carro</label>
+                                    <input type="text" id="gastoCarro" class="form-input" readonly>
+                                </div>
+                                <div class="form-group" style="flex: 1; min-width: 130px; margin-bottom: 0;">
+                                    <label class="form-label">⛽ Gasolina</label>
+                                    <input type="text" id="gastoGasolina" class="form-input" readonly>
+                                </div>
+                                <div class="form-group" style="flex: 1; min-width: 130px; margin-bottom: 0;">
+                                    <label class="form-label">🧂 Salmuera</label>
+                                    <input type="text" id="gastoSalmuera" class="form-input" readonly>
+                                </div>
+                                <div class="form-group" style="flex: 1; min-width: 130px; margin-bottom: 0;">
+                                    <label class="form-label">📦 Sacos</label>
+                                    <input type="text" id="gastoSacos" class="form-input" readonly>
                                 </div>
                             </div>
                             <div style="margin-top: 1rem; display: flex; gap: 0.5rem; justify-content: flex-end;">
-                                <button type="submit" class="btn btn-primary">💾 Guardar Gasto</button>
+                                <button type="submit" class="btn btn-primary">💾 Guardar Gastos Fijos</button>
                             </div>
                         </form>
                     </div>
                 </div>
 
                 <!-- Resumen General -->
-                <div class="card" style="margin-bottom: 1.5rem; border: 1px solid var(--border-color);">
-                    <div class="card-header">
-                        <h4 class="card-title">💰 Resumen del Día</h4>
+                <div class="finanzas-card">
+                    <div class="finanzas-card-header">
+                        <h4 class="finanzas-card-title">💰 Resumen del Día</h4>
                     </div>
-                    <div class="card-body">
-                        <div class="stats-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem;">
-                            <div class="stat-card" style="background: var(--bg-tertiary); padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
-                                <div class="stat-label" style="font-size: 0.875rem; color: var(--text-secondary);">Ingresos (Ventas)</div>
-                                <div class="stat-value" id="totalIngresos" style="font-size: 1.5rem; font-weight: 700; color: var(--success);">$0.00</div>
+                    <div class="finanzas-card-body">
+                        <div class="finanzas-stats">
+                            <div class="finanzas-stat-card">
+                                <span class="finanzas-stat-label">Ingresos (Ventas)</span>
+                                <p class="finanzas-stat-value" id="totalIngresos" style="color: var(--success);">$0.00</p>
                             </div>
-                            <div class="stat-card" style="background: var(--bg-tertiary); padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
-                                <div class="stat-label" style="font-size: 0.875rem; color: var(--text-secondary);">Egresos (Gastos)</div>
-                                <div class="stat-value" id="totalEgresos" style="font-size: 1.5rem; font-weight: 700; color: var(--danger);">$0.00</div>
+                            <div class="finanzas-stat-card">
+                                <span class="finanzas-stat-label">Egresos (Gastos)</span>
+                                <p class="finanzas-stat-value" id="totalEgresos" style="color: var(--danger);">$0.00</p>
                             </div>
-                            <div class="stat-card" style="background: var(--bg-tertiary); padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color);">
-                                <div class="stat-label" style="font-size: 0.875rem; color: var(--text-secondary);">Balance Neto</div>
-                                <div class="stat-value" id="balanceNeto" style="font-size: 1.5rem; font-weight: 700; color: var(--primary);">$0.00</div>
+                            <div class="finanzas-stat-card">
+                                <span class="finanzas-stat-label">Balance Neto</span>
+                                <p class="finanzas-stat-value" id="balanceNeto" style="color: var(--primary);">$0.00</p>
                             </div>
                         </div>
                     </div>
                 </div>
 
                 <!-- Gastos -->
-                <div class="card" style="margin-bottom: 1.5rem; border: 1px solid var(--border-color);">
-                    <div class="card-header">
-                        <h4 class="card-title">💸 Gastos Registrados</h4>
+                <div class="finanzas-card">
+                    <div class="finanzas-card-header">
+                        <h4 class="finanzas-card-title">💸 Gastos Registrados</h4>
                     </div>
-                    <div class="card-body">
-                        <div class="data-table-wrapper" id="tableGastos" role="region" aria-label="Tabla de gastos" style="display: block;">
-                            <table class="data-table">
+                    <div class="finanzas-card-body">
+                        <div class="finanzas-table-wrapper" id="tableGastos" role="region" aria-label="Tabla de gastos">
+                            <table class="finanzas-table">
                                 <thead>
                                     <tr>
                                         <th>Fecha</th>
-                                        <th>Categoría</th>
-                                        <th>Descripción</th>
-                                        <th class="text-right">Monto</th>
+                                        <th>Proveedor</th>
+                                        <th class="text-right">Marinado</th>
+                                        <th class="text-right">Nomina</th>
+                                        <th class="text-right">Arriendo</th>
+                                        <th class="text-right">Carro</th>
+                                        <th class="text-right">Gasolina</th>
+                                        <th class="text-right">Salmuera</th>
+                                        <th class="text-right">Sacos</th>
+                                        <th class="text-right">Total Egresos</th>
                                         <th>Acciones</th>
                                     </tr>
                                 </thead>
@@ -149,25 +270,25 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div id="gastosVacio" style="display: none; text-align: center; padding: 2rem; color: var(--text-secondary);">
+                        <div id="gastosVacio" class="finanzas-empty">
                             <p>No hay gastos registrados para esta fecha</p>
                         </div>
                     </div>
                 </div>
 
-                <!-- Ventas (desde facturas) -->
-                <div class="card" style="border: 1px solid var(--border-color);">
-                    <div class="card-header">
-                        <h4 class="card-title">📈 Ventas por Día (desde Facturas)</h4>
+                <!-- Ventas por Día (al final) -->
+                <div class="finanzas-card">
+                    <div class="finanzas-card-header">
+                        <h4 class="finanzas-card-title">📈 Ventas por Día (desde Facturas)</h4>
                     </div>
-                    <div class="card-body">
-                        <div class="data-table-wrapper" id="tableVentasDia" role="region" aria-label="Ventas por día" style="display: block;">
-                            <table class="data-table">
+                    <div class="finanzas-card-body">
+                        <div class="finanzas-table-wrapper" id="tableVentasDia" role="region" aria-label="Ventas por día">
+                            <table class="finanzas-table">
                                 <thead>
                                     <tr>
                                         <th>Fecha</th>
-                                        <th>Facturas</th>
-                                        <th>Kg Vendidos</th>
+                                        <th class="text-center">Facturas</th>
+                                        <th class="text-center">Kg Vendidos</th>
                                         <th class="text-right">Total Día</th>
                                     </tr>
                                 </thead>
@@ -175,26 +296,26 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div id="ventasDiaVacio" style="display: none; text-align: center; padding: 2rem; color: var(--text-secondary);">
+                        <div id="ventasDiaVacio" class="finanzas-empty">
                             <p>No hay ventas en esta fecha</p>
                         </div>
                     </div>
                 </div>
 
                 <!-- Detalle de Ventas por Producto -->
-                <div class="card" style="border: 1px solid var(--border-color);">
-                    <div class="card-header">
-                        <h4 class="card-title">📦 Detalle de Ventas por Producto</h4>
+                <div class="finanzas-card">
+                    <div class="finanzas-card-header">
+                        <h4 class="finanzas-card-title">📦 Detalle de Ventas por Producto</h4>
                     </div>
-                    <div class="card-body">
-                        <div class="data-table-wrapper" id="tableVentasProducto" role="region" aria-label="Ventas por producto" style="display: block;">
-                            <table class="data-table">
+                    <div class="finanzas-card-body">
+                        <div class="finanzas-table-wrapper" id="tableVentasProducto" role="region" aria-label="Ventas por producto">
+                            <table class="finanzas-table">
                                 <thead>
                                     <tr>
                                         <th>Producto</th>
-                                        <th>Kg Vendidos</th>
-                                        <th>Cantidad</th>
-                                        <th>Bultos</th>
+                                        <th class="text-center">Kg Vendidos</th>
+                                        <th class="text-center">Cantidad</th>
+                                        <th class="text-center">Bultos</th>
                                         <th class="text-right">Total</th>
                                     </tr>
                                 </thead>
@@ -202,7 +323,7 @@
                                 </tbody>
                             </table>
                         </div>
-                        <div id="ventasProductoVacio" style="display: none; text-align: center; padding: 2rem; color: var(--text-secondary);">
+                        <div id="ventasProductoVacio" class="finanzas-empty">
                             <p>No hay detalle de productos</p>
                         </div>
                     </div>

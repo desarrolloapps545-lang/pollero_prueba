@@ -12,7 +12,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const esAdmin = usuario && String(usuario.rol).trim().toLowerCase() === 'administrador';
     if (!esAdmin) {
-        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"]').forEach(el => {
+        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"], [data-page="kardex"], [data-page="finanzas"]').forEach(el => {
             el.style.display = 'none';
         });
     }
@@ -353,8 +353,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     // Inicializar
     await cargarProveedores();
-    const hoy = new Date().toISOString().split('T')[0];
-    filterFecha.value = hoy;
+    // filterFecha se deja vacio
 });
 
 function mostrarExito(mensaje) {

@@ -14,7 +14,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const esAdmin = usuario && String(usuario.rol).trim().toLowerCase() === 'administrador';
     if (!esAdmin) {
-        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"]').forEach(el => {
+        // Ocultar módulos restringidos para rol Usuario (mantener navegación visible)
+// Ocultar módulos restringidos para rol Usuario (mantener navegación visible)
+        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"], [data-page="kardex"], [data-page="finanzas"]').forEach(el => {
             el.style.display = 'none';
         });
     }
@@ -44,9 +46,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     const inputBultosVender = document.getElementById('itemBultosVender');
     const inputPrecio = document.getElementById('itemPrecio');
 
-    // Fecha por defecto: hoy
+    // Fecha por defecto: vacia (usuario debe seleccionar)
     const hoy = new Date().toISOString().split('T')[0];
-    if (inputFecha) inputFecha.value = hoy;
+    // inputFecha se deja vacio
 
     function parseNumero(s) {
         const str = String(s ?? '').replace(/[^0-9,]/g, '').replace(',', '.');
@@ -54,7 +56,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     let items = [];
-    let inventarioDisponible = {}; // producto -> { peso, bultos }
+    let inventarioDisponible = {}; // producto -> { peso, bultos, inventario_id }
+    let inventarioKardexMap = {}; // producto -> { inventario_id, precio_venta }
 
     // ===== CLIENTES =====
 
@@ -168,13 +171,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         inputBultosVender.value = '';
         inputPrecio.value = '';
         inventarioDisponible = {};
+        inventarioKardexMap = {}; // producto -> { inventario_id, precio_venta }
 
         if (!proveedor || !fecha) return;
 
         try {
             const { data, error } = await window.supabaseClient
                 .from('inventario')
-                .select('producto, peso, cantidad, bultos')
+                .select('id, producto, peso, cantidad, bultos')
                 .eq('proveedor', proveedor)
                 .eq('fecha', fecha);
 
@@ -194,10 +198,46 @@ document.addEventListener('DOMContentLoaded', async () => {
                     productosSet.add(p);
                     inventarioDisponible[p] = {
                         peso: pesos[idx] !== null && pesos[idx] !== undefined ? parseFloat(pesos[idx]) : 0,
-                        bultos: bultosArr[idx] !== null && bultosArr[idx] !== undefined ? parseFloat(bultosArr[idx]) : 0
+                        bultos: bultosArr[idx] !== null && bultosArr[idx] !== undefined ? parseFloat(bultosArr[idx]) : 0,
+                        inventario_id: row.id
                     };
                 });
             });
+
+            // Obtener precios de kardex para cada inventario_id
+            const inventarioIds = data.map(r => r.id);
+            if (inventarioIds.length > 0) {
+                const { data: kardexData, error: kardexError } = await window.supabaseClient
+                    .from('kardex')
+                    .select('inventario_id, precio_venta')
+                    .in('inventario_id', inventarioIds)
+                    .order('created_at', { ascending: false });
+
+                if (!kardexError && kardexData) {
+                    // Para cada inventario_id, guardar el precio_venta mÃ¡s reciente
+                    const kardexPorInventario = {};
+                    kardexData.forEach(k => {
+                        if (!kardexPorInventario[k.inventario_id]) {
+                            kardexPorInventario[k.inventario_id] = k.precio_venta;
+                        }
+                    });
+
+                    // Mapear producto -> precio de kardex
+                    data.forEach(row => {
+                        const prods = parseJSONB(row.producto);
+                        const preciosKardex = kardexPorInventario[row.id] || {};
+                        prods.forEach((p, idx) => {
+                            const precio = preciosKardex[p];
+                            if (precio !== undefined && precio !== null) {
+                                inventarioKardexMap[p] = {
+                                    inventario_id: row.id,
+                                    precio_venta: parseFloat(precio)
+                                };
+                            }
+                        });
+                    });
+                }
+            }
 
             productosSet.forEach(p => {
                 const opt = document.createElement('option');
@@ -225,15 +265,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             spanBultosDisp.textContent = disp.bultos.toFixed(2);
             inputPesoVender.max = disp.peso;
             inputBultosVender.max = disp.bultos;
+
+            // Mostrar precio de kardex si existe
+            const kardex = inventarioKardexMap[producto];
+            if (kardex && kardex.precio_venta) {
+                inputPrecio.value = formatearMonedaCOP(kardex.precio_venta);
+            } else {
+                inputPrecio.value = '';
+            }
         } else {
             spanPesoDisp.textContent = '-';
             spanBultosDisp.textContent = '-';
             inputPesoVender.max = '';
             inputBultosVender.max = '';
+            inputPrecio.value = '';
         }
         inputPesoVender.value = '';
         inputBultosVender.value = '';
-        inputPrecio.value = '';
     });
 
     // Validar en tiempo real que no exceda disponible y mostrar stock restante
@@ -423,7 +471,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         items = [];
         renderItems();
         formFactura.reset();
-        if (inputFecha) inputFecha.value = hoy;
+        // inputFecha se deja vacio tras reset
         selectCliente.value = '';
         selectProveedor.value = '';
         selectItemProducto.innerHTML = '<option value="">Seleccione un producto</option>';
@@ -480,6 +528,36 @@ document.addEventListener('DOMContentLoaded', async () => {
             // Restar del inventario real en Supabase
             console.log('Descontando inventario para proveedor:', proveedor, 'items:', items);
             await descontarInventario(proveedor, items);
+
+            // Actualizar precios de venta en kardex por cada producto
+            for (const item of items) {
+                const kardex = inventarioKardexMap[item.producto];
+                if (kardex && kardex.inventario_id) {
+                    // Obtener el registro completo de kardex para conservar los otros precios
+                    const { data: kardexRow, error: kardexRowError } = await window.supabaseClient
+                        .from('kardex')
+                        .select('precio_venta')
+                        .eq('inventario_id', kardex.inventario_id)
+                        .order('created_at', { ascending: false })
+                        .limit(1);
+
+                    const preciosExistentes = kardexRow && kardexRow[0] && kardexRow[0].precio_venta
+                        ? { ...kardexRow[0].precio_venta }
+                        : {};
+
+                    const nuevosPrecios = {
+                        ...preciosExistentes,
+                        [item.producto]: item.precio
+                    };
+
+                    const { error: kardexError } = await window.supabaseClient
+                        .from('kardex')
+                        .update({ precio_venta: nuevosPrecios })
+                        .eq('inventario_id', kardex.inventario_id);
+
+                    if (kardexError) throw kardexError;
+                }
+            }
 
             mostrarExito('Factura emitida correctamente');
             cerrarModal();

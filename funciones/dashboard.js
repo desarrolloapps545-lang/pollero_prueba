@@ -9,10 +9,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('userName').textContent = usuario.nombre;
     document.getElementById('welcomeMessage').textContent = `Bienvenido, ${usuario.nombre}`;
     
-    // Ocultar acceso a Usuarios y Facturación si no es Administrador
+    // Ocultar módulos restringidos si no es Administrador (mantener barra de navegación)
     const esAdmin = usuario && String(usuario.rol).trim().toLowerCase() === 'administrador';
     if (!esAdmin) {
-        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"]').forEach(el => {
+        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"], [data-page="kardex"], [data-page="finanzas"]').forEach(el => {
             el.style.display = 'none';
         });
     }

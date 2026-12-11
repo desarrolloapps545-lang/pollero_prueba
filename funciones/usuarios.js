@@ -12,10 +12,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
     }
 
-    // Ocultar navegación a Usuarios y Facturación para rol Usuario (no debería llegar aquí, pero por seguridad)
+    // Ocultar módulos restringidos para rol Usuario (mantener navegación visible)
     const esAdmin = window.esAdministrador(usuario);
     if (!esAdmin) {
-        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"]').forEach(el => {
+        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"], [data-page="kardex"], [data-page="finanzas"]').forEach(el => {
             el.style.display = 'none';
         });
     }

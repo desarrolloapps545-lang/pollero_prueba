@@ -74,9 +74,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         console.error('Error verificando rol produccion:', e);
     }
 
-    // Ocultar navegación a Usuarios y Facturación para rol Usuario
+    // Ocultar módulos restringidos para rol Usuario (mantener navegación visible)
     if (!esAdmin) {
-        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"]').forEach(el => {
+        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"], [data-page="kardex"], [data-page="finanzas"]').forEach(el => {
             el.style.display = 'none';
         });
     }

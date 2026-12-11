@@ -12,7 +12,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const esAdmin = usuario && String(usuario.rol).trim().toLowerCase() === 'administrador';
     if (!esAdmin) {
-        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"]').forEach(el => {
+        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"], [data-page="kardex"], [data-page="finanzas"]').forEach(el => {
             el.style.display = 'none';
         });
     }
@@ -35,12 +35,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     const totalEgresos = document.getElementById('totalEgresos');
     const balanceNeto = document.getElementById('balanceNeto');
 
-    // Formulario gasto
+    // Formulario gastos fijos
     const formGasto = document.getElementById('formGasto');
-    const gastoFecha = document.getElementById('gastoFecha');
-    const gastoCategoria = document.getElementById('gastoCategoria');
-    const gastoMonto = document.getElementById('gastoMonto');
-    const gastoDescripcion = document.getElementById('gastoDescripcion');
+    const gastoMarinado = document.getElementById('gastoMarinado');
+    const gastoNomina = document.getElementById('gastoNomina');
+    const gastoArriendo = document.getElementById('gastoArriendo');
+    const gastoCarro = document.getElementById('gastoCarro');
+    const gastoGasolina = document.getElementById('gastoGasolina');
+    const gastoSalmuera = document.getElementById('gastoSalmuera');
+    const gastoSacos = document.getElementById('gastoSacos');
 
     // Gastos
     const tbodyGastos = document.getElementById('tbodyGastos');
@@ -52,49 +55,145 @@ document.addEventListener('DOMContentLoaded', async () => {
     const tbodyVentasProducto = document.getElementById('tbodyVentasProducto');
     const ventasProductoVacio = document.getElementById('ventasProductoVacio');
 
-    // Fecha hoy por defecto
     const hoy = new Date().toISOString().split('T')[0];
-    finFecha.value = hoy;
-    gastoFecha.value = hoy;
 
-    // ========== REGISTRAR GASTO ==========
+    // ========== AUTO-CALCULO GASTOS FIJOS ==========
+    async function calcularGastosFijos() {
+        const fecha = finFecha.value;
+        const proveedor = finProveedor.value;
+
+        if (!fecha) return;
+
+        try {
+            // Constantes
+            gastoNomina.dataset.value = ((900000 * 4) / 24).toFixed(2);
+            gastoNomina.value = formatearMonedaCO((900000 * 4) / 24);
+            gastoArriendo.dataset.value = (1500000 / 24).toFixed(2);
+            gastoArriendo.value = formatearMonedaCO(1500000 / 24);
+            gastoCarro.dataset.value = (4000000 / 24).toFixed(2);
+            gastoCarro.value = formatearMonedaCO(4000000 / 24);
+            gastoGasolina.dataset.value = ((150000 * 4) / 24).toFixed(2);
+            gastoGasolina.value = formatearMonedaCO((150000 * 4) / 24);
+
+            // Consultar entrada de producción para marinado y salmuera
+            const { data: entradas, error: errEnt } = await window.supabaseClient
+                .from('produccion')
+                .select('peso, producto, proveedor, fecha_produccion')
+                .eq('fecha_produccion', fecha)
+                .eq('tipo', 'entrada');
+
+            if (!errEnt && entradas) {
+                let pesoTotalEntrada = 0;
+                entradas.forEach(ent => {
+                    if (proveedor && ent.proveedor !== proveedor) return;
+                    const pesos = parseJSON(ent.peso);
+                    pesos.forEach(p => {
+                        pesoTotalEntrada += parseFloat(p?.valor ?? p ?? 0);
+                    });
+                });
+
+                // marinado = peso total × 500
+                const marinadoVal = (pesoTotalEntrada * 500).toFixed(2);
+                gastoMarinado.dataset.value = marinadoVal;
+                gastoMarinado.value = formatearMonedaCO(marinadoVal);
+
+                // salmuera = (peso total × 295500) / 1000
+                const salmueraVal = ((pesoTotalEntrada * 295500) / 1000).toFixed(2);
+                gastoSalmuera.dataset.value = salmueraVal;
+                gastoSalmuera.value = formatearMonedaCO(salmueraVal);
+            }
+
+            // Consultar salida de producción para sacos
+            const { data: salidas, error: errSal } = await window.supabaseClient
+                .from('produccion')
+                .select('bultos, producto, proveedor, fecha_produccion')
+                .eq('fecha_produccion', fecha)
+                .eq('tipo', 'salida');
+
+            if (!errSal && salidas) {
+                let bultosTotalSalida = 0;
+                salidas.forEach(sal => {
+                    if (proveedor && sal.proveedor !== proveedor) return;
+                    const bultosArr = parseJSON(sal.bultos);
+                    bultosArr.forEach(b => {
+                        bultosTotalSalida += parseInt(b?.valor ?? b ?? 0);
+                    });
+                });
+
+                // sacos = (bultos total × 65000) / 50
+                const sacosVal = ((bultosTotalSalida * 65000) / 50).toFixed(2);
+                gastoSacos.dataset.value = sacosVal;
+                gastoSacos.value = formatearMonedaCO(sacosVal);
+            }
+
+        } catch (error) {
+            console.error('Error calculando gastos fijos:', error);
+        }
+    }
+
+        // Solo al hacer clic en Consultar (sin autoconsulta ni autocalculo)
+
+
     formGasto.addEventListener('submit', async (e) => {
         e.preventDefault();
 
-        const fecha = gastoFecha.value;
-        const categoria = gastoCategoria.value;
-        const monto = parseFloat(gastoMonto.value);
-        const descripcion = gastoDescripcion.value.trim();
+        const fecha = finFecha.value;
 
-        if (!fecha || !categoria || isNaN(monto) || monto <= 0) {
-            mostrarError('Complete todos los campos obligatorios');
+        if (!fecha) {
+            mostrarError('Seleccione una fecha');
+            return;
+        }
+
+        // Recolectar gastos fijos con valor > 0
+        const valorGastos = {};
+
+        const campos = [
+            { input: gastoMarinado, clave: 'marinado' },
+            { input: gastoNomina, clave: 'nomina' },
+            { input: gastoArriendo, clave: 'arriendo' },
+            { input: gastoCarro, clave: 'carro' },
+            { input: gastoGasolina, clave: 'gasolina' },
+            { input: gastoSalmuera, clave: 'salmuera' },
+            { input: gastoSacos, clave: 'sacos' }
+        ];
+
+        let hayAlguno = false;
+        campos.forEach(({ input, clave }) => {
+            const val = parseFloat(input.dataset.value || input.value);
+            if (!isNaN(val) && val > 0) {
+                valorGastos[clave] = val;
+                hayAlguno = true;
+            }
+        });
+
+        if (!hayAlguno) {
+            mostrarError('Ingrese al menos un monto mayor a 0');
             return;
         }
 
         try {
-            // categoria jsonb: { "alimentacion": monto }
-            // valor_ingresos = 0, valor_egresos = monto
-            const categoriaJson = { [categoria]: monto };
+            // Guardar en finanzas: valor_gastos = jsonb { clave: valor }, valor_egresos = suma total
+            const totalEgresos = Object.values(valorGastos).reduce((a, b) => a + b, 0);
 
             const { error } = await window.supabaseClient
                 .from('finanzas')
                 .insert([{
                     fecha,
-                    categoria: categoriaJson,
+                    proveedor: finProveedor.value || null,
+                    categoria: JSON.stringify(valorGastos),
+                    valor_gastos: valorGastos,
                     valor_ingresos: 0,
-                    valor_egresos: monto
+                    valor_egresos: totalEgresos
                 }]);
 
             if (error) throw error;
 
-            mostrarExito('Gasto registrado correctamente');
-            formGasto.reset();
-            gastoFecha.value = hoy;
-            gastoDescripcion.value = '';
+            mostrarExito('Gastos fijos guardados correctamente');
+            campos.forEach(({ input }) => { input.value = ''; });
             await consultarFinanzas();
         } catch (error) {
-            console.error('Error registrando gasto:', error);
-            mostrarError('Error al registrar gasto: ' + error.message);
+            console.error('Error guardando gastos fijos:', error);
+            mostrarError('Error al guardar gastos fijos: ' + error.message);
         }
     });
 
@@ -109,7 +208,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             if (error) throw error;
 
-            finProveedor.innerHTML = '<option value="">Todos los proveedores</option>';
+            finProveedor.innerHTML = '<option value="">Seleccione proveedor</option>';
             proveedores?.forEach(p => {
                 if (!p.proveedor) return;
                 const opt = document.createElement('option');
@@ -132,6 +231,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             return;
         }
 
+        if (!proveedor) {
+            mostrarError('Seleccione un proveedor');
+            return;
+        }
+
         // Cargar gastos
         await cargarGastos(fecha, proveedor);
 
@@ -140,7 +244,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Calcular balance
         const ingresos = await obtenerTotalIngresos(fecha, proveedor);
-        const egresos = await obtenerTotalEgresos(fecha, proveedor);
+        const egresos = await obtenerTotalEgresos(fecha);
 
         totalIngresos.textContent = '$' + ingresos.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         totalEgresos.textContent = '$' + egresos.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -157,9 +261,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             let query = window.supabaseClient
                 .from('finanzas')
-                .select('id, fecha, categoria, valor_ingresos, valor_egresos, created_at')
+                .select('id, fecha, proveedor, categoria, valor_ingresos, valor_egresos, created_at')
                 .eq('fecha', fecha)
                 .order('created_at', { ascending: false });
+
+            if (proveedor) {
+                query = query.eq('proveedor', proveedor);
+            }
 
             const { data, error } = await query;
             if (error) throw error;
@@ -173,7 +281,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             renderGastos(data);
         } catch (error) {
             console.error('Error cargando gastos:', error);
-            tbodyGastos.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 2rem; color: var(--danger);">Error: ${error.message}</td></tr>`;
+            tbodyGastos.innerHTML = `<tr><td colspan="11" style="text-align: center; padding: 2rem; color: var(--danger);">Error: ${error.message}</td></tr>`;
             gastosVacio.style.display = 'none';
         }
     }
@@ -181,19 +289,29 @@ document.addEventListener('DOMContentLoaded', async () => {
     function renderGastos(data) {
         tbodyGastos.innerHTML = '';
 
+        const categorias = ['marinado', 'nomina', 'arriendo', 'carro', 'gasolina', 'salmuera', 'sacos'];
+
         data.forEach(item => {
             const catData = JSON.parse(item.categoria || '{}');
-            const catName = Object.keys(catData)[0] || '';
-            const monto = parseFloat(item.valor_ingresos) || 0;
-            const descripcion = Object.entries(catData).map(([k, v]) => `${k}: $${parseFloat(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`).join(', ');
+            const proveedor = item.proveedor || '-';
+            const totalEgresos = parseFloat(item.valor_egresos) || 0;
+
+            // Obtener valor por categoría (0 si no existe)
+            const getValor = (clave) => parseFloat(catData[clave]) || 0;
 
             const tr = document.createElement('tr');
             tr.innerHTML = `
                 <td>${formatearFecha(item.fecha)}</td>
-                <td>${getCategoriaLabel(catName)}</td>
-                <td>${escapeHtml(descripcion)}</td>
-                <td class="text-right">$${monto.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                <td>
+                <td>${escapeHtml(proveedor)}</td>
+                <td class="text-right">${getValor('marinado').toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                <td class="text-right">${getValor('nomina').toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                <td class="text-right">${getValor('arriendo').toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                <td class="text-right">${getValor('carro').toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                <td class="text-right">${getValor('gasolina').toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                <td class="text-right">${getValor('salmuera').toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                <td class="text-right">${getValor('sacos').toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                <td class="text-right">${totalEgresos.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}</td>
+                <td class="text-center">
                     <button class="btn btn-danger btn-sm" onclick="eliminarFinanzas('${item.id}')" title="Eliminar">🗑️</button>
                 </td>
             `;
@@ -205,11 +323,11 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     async function obtenerTotalEgresos(fecha, proveedor) {
         try {
+            // finanzas NO tiene columna proveedor, solo filtramos por fecha
             let query = window.supabaseClient
                 .from('finanzas')
                 .select('valor_egresos')
                 .eq('fecha', fecha);
-            if (proveedor) query = query.eq('proveedor', proveedor);
             const { data, error } = await query;
             if (error) return 0;
             return data?.reduce((acc, cur) => acc + (parseFloat(cur.valor_egresos) || 0), 0) || 0;
@@ -369,14 +487,30 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // ========== EVENTOS ==========
-    btnConsultar.addEventListener('click', consultarFinanzas);
+    btnConsultar.addEventListener('click', async () => {
+        const fecha = finFecha.value;
+        const proveedor = finProveedor.value;
+
+        if (!fecha) {
+            mostrarError('Seleccione una fecha');
+            return;
+        }
+
+        if (!proveedor) {
+            mostrarError('Seleccione un proveedor');
+            return;
+        }
+
+        await calcularGastosFijos();
+        await consultarFinanzas();
+    });
     btnLimpiar.addEventListener('click', () => {
         finFecha.value = hoy;
         finProveedor.value = '';
-        gastoFecha.value = hoy;
-        gastoCategoria.value = '';
-        gastoMonto.value = '';
-        gastoDescripcion.value = '';
+        [gastoMarinado, gastoNomina, gastoArriendo, gastoCarro, gastoGasolina, gastoSalmuera, gastoSacos].forEach(input => {
+            input.value = '';
+            input.dataset.value = '';
+        });
         tbodyGastos.innerHTML = '';
         tbodyVentasDia.innerHTML = '';
         tbodyVentasProducto.innerHTML = '';
@@ -388,7 +522,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         balanceNeto.textContent = '$0.00';
     });
 
-    finFecha.addEventListener('change', consultarFinanzas);
 
     // ========== UTILIDADES ==========
     function parseJSON(val) {
@@ -399,6 +532,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         } catch {
             return [];
         }
+    }
+
+    function formatearMonedaCO(valor) {
+        return new Intl.NumberFormat('es-CO', {
+            style: 'currency',
+            currency: 'COP',
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0
+        }).format(valor || 0);
     }
 
     function formatearFecha(fechaStr) {
@@ -446,7 +588,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         }, 3000);
     }
 
-    // Auto-consultar al cargar con fecha de hoy
+    // Solo cargar proveedores al iniciar (sin auto-consultar ni auto-calcular)
     await cargarProveedores();
-    await consultarFinanzas();
 });
