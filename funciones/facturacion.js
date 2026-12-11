@@ -14,9 +14,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const esAdmin = usuario && String(usuario.rol).trim().toLowerCase() === 'administrador';
     if (!esAdmin) {
-        // Ocultar mdulos restringidos para rol Usuario (mantener navegacin visible)
-// Ocultar mdulos restringidos para rol Usuario (mantener navegacin visible)
-        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"], [data-page="kardex"], [data-page="finanzas"]').forEach(el => {
+        // Ocultar módulos restringidos para rol Usuario (mantener navegación visible)
+        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"], [data-page="kardex"], [data-page="finanzas"], [data-page="dashboard"]').forEach(el => {
             el.style.display = 'none';
         });
     }

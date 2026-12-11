@@ -49,6 +49,14 @@ function tienePermisoModulo(usuario, modulo) {
 
 async function protegerPagina(moduloRequerido) {
     const usuario = await obtenerUsuarioActual();
+    const rol = String(usuario.rol).trim().toLowerCase();
+
+    // Los roles "usuario" van directo a Producción (evitar bucle si ya están en producción)
+    if (rol === 'usuario' && moduloRequerido !== 'produccion') {
+        window.location.href = 'produccion.html';
+        return false;
+    }
+
     if (!tienePermisoModulo(usuario, moduloRequerido)) {
         window.location.href = 'dashboard.html';
         return false;

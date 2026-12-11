@@ -15,7 +15,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Ocultar módulos restringidos para rol Usuario (mantener navegación visible)
     const esAdmin = window.esAdministrador(usuario);
     if (!esAdmin) {
-        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"], [data-page="kardex"], [data-page="finanzas"]').forEach(el => {
+        document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"], [data-page="kardex"], [data-page="finanzas"], [data-page="dashboard"]').forEach(el => {
             el.style.display = 'none';
         });
     }
