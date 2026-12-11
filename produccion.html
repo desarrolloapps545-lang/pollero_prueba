@@ -55,6 +55,7 @@
                                 <select id="selectTipoProduccion" required>
                                     <option value="entrada">Entrada</option>
                                     <option value="salida">Salida</option>
+                                    <option value="modificar_inventario">Modificar inventario</option>
                                 </select>
                             </div>
                         </div>
@@ -72,10 +73,9 @@
                             </div>
                             <div class="form-group" id="grupoSeleccionarEntrada" style="display: none;">
                                 <label>Seleccionar Entrada</label>
-                                <button type="button" id="btnSeleccionarEntrada" class="btn btn-secondary btn-sm" onclick="abrirModalSeleccionarEntrada()">Seleccione producción</button>
+                                <button type="button" id="btnSeleccionarEntrada" class="btn btn-secondary btn-sm" onclick="abrirModalSeleccionar()">Seleccione producción</button>
                                 <div id="infoEntradaSeleccionada" style="margin-top: 0.5rem; font-size: 0.85rem; color: var(--text-secondary);"></div>
-                            </div>
-                        </div>
+                            </div>                        </div>
 
                          <div class="pollos-container" id="pollosContainer">
                             <h3>Compra de Pollos</h3>
@@ -154,7 +154,7 @@
 
                         <div class="form-row">
                             <div class="form-group" style="display: flex; align-items: end; grid-column: 1 / -1;">
-                                <button type="submit" class="btn btn-primary">Registrar Producción</button>
+                                <button type="submit" id="btnRegistrarProduccion" class="btn btn-primary">Registrar Producción</button>
                             </div>
                         </div>
                     </form>
@@ -340,6 +340,39 @@
         </div>
     </div>
 
+    <!-- Modal Seleccionar Inventario -->
+    <div id="modalSeleccionarInventario" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modalSeleccionarInventarioTitulo">
+        <div class="modal modal-large">
+            <div class="modal-header">
+                <h3 id="modalSeleccionarInventarioTitulo">📦 Seleccionar Inventario</h3>
+                <button class="modal-close" onclick="cerrarModalSeleccionarInventario()" aria-label="Cerrar modal">&times;</button>
+            </div>
+            <div class="modal-body">
+                <div class="table-container" style="max-height: 50vh; overflow-y: auto;">
+                    <table class="data-table" id="tablaSeleccionarInventario">
+                        <thead>
+                            <tr>
+                                <th>Fecha</th>
+                                <th>Proveedor</th>
+                                <th class="text-center">Acciones</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbodySeleccionarInventario">
+                            <!-- Se llena dinámicamente -->
+                        </tbody>
+                    </table>
+                </div>
+                <div id="inventarioVacio" style="display: none; text-align: center; padding: 3rem; color: var(--text-secondary);">
+                    <div style="font-size: 3rem; margin-bottom: 1rem;">📦</div>
+                    <p>No hay inventario disponible</p>
+                </div>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn btn-secondary" onclick="cerrarModalSeleccionarInventario()">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="funciones/coneccion.js"></script>
     <script src="funciones/verificacion.js"></script>
@@ -349,7 +382,6 @@
     <script src="funciones/produccion.js?v=7"></script>
     <script src="funciones/productos.js"></script>
     <script src="funciones/proveedores.js"></script>
-
     <!-- Modal Historial Producción -->
     <div id="modalHistorialProduccion" class="modal-overlay">
         <div class="modal modal-large">

@@ -14,8 +14,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const esAdmin = usuario && String(usuario.rol).trim().toLowerCase() === 'administrador';
     if (!esAdmin) {
-        // Ocultar mÛdulos restringidos para rol Usuario (mantener navegaciÛn visible)
-// Ocultar mÛdulos restringidos para rol Usuario (mantener navegaciÛn visible)
+        // Ocultar mdulos restringidos para rol Usuario (mantener navegacin visible)
+// Ocultar mdulos restringidos para rol Usuario (mantener navegacin visible)
         document.querySelectorAll('[data-page="usuarios"], [data-page="facturacion"], [data-page="kardex"], [data-page="finanzas"]').forEach(el => {
             el.style.display = 'none';
         });
@@ -356,6 +356,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     function limpiarItem() {
+        selectItemProducto.selectedIndex = 0;
         inputPesoVender.value = '';
         inputBultosVender.value = '';
         inputPrecio.value = '';
@@ -420,7 +421,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <td>${escapeHtml(f.proveedor || '-')}</td>
                         <td style="text-align:right" class="text-mono text-primary">${formatearMonedaCOP(parseFloat(f.total || 0))}</td>
                         <td style="text-align:center">
-                            <button class="btn btn-secondary btn-sm" onclick="verFactura('${f.id}')" title="Ver detalles">üëÅÔ∏è Vista</button>
+                            <button class="btn btn-secondary btn-sm" onclick="verFactura('${f.id}')" title="Ver detalles">üëùÔ∏ù Vista</button>
                             <button class="btn btn-danger btn-sm" onclick="eliminarFactura('${f.id}')" style="margin-left:0.25rem;">Eliminar</button>
                         </td>
                     </tr>`;
@@ -440,7 +441,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             // Obtener datos de la factura antes de eliminar para devolver el stock
             const { data: factura, error: getError } = await window.supabaseClient
                 .from('facturas')
-                .select('proveedor, producto, cantidad, bultos')
+                .select('proveedor, fecha, producto, cantidad, bultos')
                 .eq('id', id)
                 .single();
 
@@ -455,7 +456,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             // Devolver stock al inventario
             if (factura) {
-                await devolverInventario(factura.proveedor, factura.producto, factura.cantidad, factura.bultos);
+                await devolverInventario(factura.proveedor, factura.fecha, factura.producto, factura.cantidad, factura.bultos);
             }
 
             mostrarExito('Factura eliminada y stock devuelto al inventario');
@@ -515,6 +516,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         const total = items.reduce((acc, it) => acc + it.subtotal, 0);
 
         try {
+            // Restar del inventario real en Supabase antes de registrar la factura
+            await descontarInventario(proveedor, fecha, items);
+
             const { error } = await window.registrarFactura({
                 cliente, fecha, proveedor,
                 producto: productoArr,
@@ -524,10 +528,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                 total
             });
             if (error) throw error;
-
-            // Restar del inventario real en Supabase
-            console.log('Descontando inventario para proveedor:', proveedor, 'items:', items);
-            await descontarInventario(proveedor, items);
 
             // Actualizar precios de venta en kardex por cada producto
             for (const item of items) {
@@ -569,83 +569,77 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
-    // Restar peso, cantidad y bultos del inventario de Supabase por producto y proveedor
-    async function descontarInventario(proveedor, itemsFactura) {
-        try {
-            const { data, error } = await window.supabaseClient
-                .from('inventario')
-                .select('id, producto, peso, cantidad, bultos')
-                .eq('proveedor', proveedor);
+    // Restar peso, cantidad y bultos del inventario de Supabase por producto, proveedor y fecha
+    async function descontarInventario(proveedor, fecha, itemsFactura) {
+        const { data, error } = await window.supabaseClient
+            .from('inventario')
+            .select('id, producto, peso, cantidad, bultos')
+            .eq('proveedor', proveedor)
+            .eq('fecha', fecha);
 
-            if (error) throw error;
-            if (!data || data.length === 0) {
-                console.warn('No hay filas de inventario para este proveedor');
-                return;
+        if (error) throw error;
+        if (!data || data.length === 0) {
+            throw new Error('No hay inventario para el proveedor y la fecha seleccionados');
+        }
+
+        for (const item of itemsFactura) {
+            let pesoRestante = parseFloat(item.peso) || 0;
+            let bultosRestante = parseFloat(item.bultos) || 0;
+
+            for (const fila of data) {
+                if (pesoRestante <= 0 && bultosRestante <= 0) break;
+
+                const prods = parseJSONB(fila.producto);
+                const idxProd = prods.indexOf(item.producto);
+                if (idxProd === -1) continue;
+
+                const pesos = parseJSONB(fila.peso);
+                const cantidades = parseJSONB(fila.cantidad);
+                const bultosArr = parseJSONB(fila.bultos);
+
+                const pesoDisponible = parseFloat(pesos[idxProd]) || 0;
+                const bultosDisponibles = parseFloat(bultosArr[idxProd]) || 0;
+
+                const pesoADescontar = parseFloat(pesoRestante) || 0;
+                const bultosADescontar = parseFloat(bultosRestante) || 0;
+
+                const nuevosPesos = [...pesos];
+                const nuevosCantidades = [...cantidades];
+                const nuevosBultos = [...bultosArr];
+
+                nuevosPesos[idxProd] = parseFloat((pesoDisponible - pesoADescontar).toFixed(2));
+                nuevosCantidades[idxProd] = parseFloat((parseFloat(cantidades[idxProd] || 0) - pesoADescontar).toFixed(2));
+                nuevosBultos[idxProd] = parseFloat((bultosDisponibles - bultosADescontar).toFixed(2));
+
+                const { error: updError } = await window.supabaseClient
+                    .from('inventario')
+                    .update({
+                        peso: nuevosPesos,
+                        cantidad: nuevosCantidades,
+                        bultos: nuevosBultos
+                    })
+                    .eq('id', fila.id);
+
+                if (updError) throw updError;
+
+                fila.peso = nuevosPesos;
+                fila.cantidad = nuevosCantidades;
+                fila.bultos = nuevosBultos;
+
+                pesoRestante = parseFloat((pesoRestante - pesoADescontar).toFixed(2));
+                bultosRestante = parseFloat((bultosRestante - bultosADescontar).toFixed(2));
             }
-
-            for (const item of itemsFactura) {
-                let pesoRestante = parseFloat(item.peso) || 0;
-                let bultosRestante = parseFloat(item.bultos) || 0;
-
-                for (const fila of data) {
-                    if (pesoRestante <= 0 && bultosRestante <= 0) break;
-
-                    const prods = parseJSONB(fila.producto);
-                    const idxProd = prods.indexOf(item.producto);
-                    if (idxProd === -1) continue;
-
-                    const pesos = parseJSONB(fila.peso);
-                    const cantidades = parseJSONB(fila.cantidad);
-                    const bultosArr = parseJSONB(fila.bultos);
-
-                    const pesoDisponible = parseFloat(pesos[idxProd]) || 0;
-                    const bultosDisponibles = parseFloat(bultosArr[idxProd]) || 0;
-
-                    if (pesoDisponible <= 0 && bultosDisponibles <= 0) continue;
-
-                    const pesoADescontar = Math.min(pesoRestante, pesoDisponible);
-                    const bultosADescontar = Math.min(bultosRestante, bultosDisponibles);
-
-                    const nuevosPesos = [...pesos];
-                    const nuevosCantidades = [...cantidades];
-                    const nuevosBultos = [...bultosArr];
-
-                    nuevosPesos[idxProd] = parseFloat((pesoDisponible - pesoADescontar).toFixed(2));
-                    nuevosCantidades[idxProd] = parseFloat((parseFloat(cantidades[idxProd] || 0) - pesoADescontar).toFixed(2));
-                    nuevosBultos[idxProd] = parseFloat((bultosDisponibles - bultosADescontar).toFixed(2));
-
-                    const { error: updError } = await window.supabaseClient
-                        .from('inventario')
-                        .update({
-                            peso: nuevosPesos,
-                            cantidad: nuevosCantidades,
-                            bultos: nuevosBultos
-                        })
-                        .eq('id', fila.id);
-
-                    if (updError) throw updError;
-
-                    pesoRestante -= pesoADescontar;
-                    bultosRestante -= bultosADescontar;
-                }
-
-                if (pesoRestante > 0 || bultosRestante > 0) {
-                    console.warn(`Stock insuficiente para ${item.producto}: faltan ${pesoRestante.toFixed(2)}kg y ${bultosRestante.toFixed(2)} bultos`);
-                }
-            }
-        } catch (error) {
-            console.error('Error descontando inventario:', error);
-            throw error;
         }
     }
 
     // Devolver stock al inventario al eliminar una factura
-    async function devolverInventario(proveedor, productos, cantidades, bultos) {
+    async function devolverInventario(proveedor, fecha, productos, cantidades, bultos) {
         try {
             const { data, error } = await window.supabaseClient
                 .from('inventario')
                 .select('id, producto, peso, cantidad, bultos')
-                .eq('proveedor', proveedor);
+                .eq('proveedor', proveedor)
+                .eq('fecha', fecha);
 
             if (error) throw error;
             if (!data || data.length === 0) return;
@@ -657,8 +651,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             for (let i = 0; i < prodsArr.length; i++) {
                 const producto = prodsArr[i];
                 const cantidad = parseFloat(cantArr[i] || 0);
-                const bultos = parseFloat(bultosArr[i] || 0);
-                if (!producto || (cantidad <= 0 && bultos <= 0)) continue;
+                const bultosItem = parseFloat(bultosArr[i] || 0);
+                if (!producto || (cantidad <= 0 && bultosItem <= 0)) continue;
 
                 for (const fila of data) {
                     const filaProds = parseJSONB(fila.producto);
@@ -675,7 +669,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                     nuevosPesos[idxProd] = parseFloat((parseFloat(pesos[idxProd] || 0) + cantidad).toFixed(2));
                     nuevosCantidades[idxProd] = parseFloat((parseFloat(cantidadesArr[idxProd] || 0) + cantidad).toFixed(2));
-                    nuevosBultos[idxProd] = parseFloat((parseFloat(bultosArrFila[idxProd] || 0) + bultos).toFixed(2));
+                    nuevosBultos[idxProd] = parseFloat((parseFloat(bultosArrFila[idxProd] || 0) + bultosItem).toFixed(2));
 
                     const { error: updError } = await window.supabaseClient
                         .from('inventario')
@@ -687,11 +681,15 @@ document.addEventListener('DOMContentLoaded', async () => {
                         .eq('id', fila.id);
 
                     if (updError) throw updError;
+                    fila.peso = nuevosPesos;
+                    fila.cantidad = nuevosCantidades;
+                    fila.bultos = nuevosBultos;
                     break;
                 }
             }
         } catch (error) {
             console.error('Error devolviendo inventario:', error);
+            throw error;
         }
     }
 
