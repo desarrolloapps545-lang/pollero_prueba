@@ -60,6 +60,20 @@
                     </div>
                 </div>
 
+                <!-- Precios del día -->
+                <div class="card" style="margin-bottom: 1.5rem;" id="containerPreciosDia">
+                    <div class="card-header" style="display:flex; justify-content:space-between; align-items:center; gap:1rem;">
+                        <h3 class="card-title" style="margin:0;">💲 Precios del día</h3>
+                        <button id="btnTogglePreciosDia" type="button" class="btn btn-secondary btn-sm">Mostrar</button>
+                    </div>
+                    <div class="card-body" id="preciosDiaContenido" style="display:none;">
+                        <p style="margin:0 0 1rem 0; color:var(--text-secondary); font-size:0.9rem;">Registra el precio por producto. Se mostrará en tiempo real al facturar.</p>
+                        <div id="formPreciosDia"></div>
+                    </div>
+                </div>
+
+                <!-- Consulta Kardex -->
+                <div id="containerConsultaKardex">
                 <!-- Resumen Totales -->
                 <div class="card" style="margin-bottom: 1.5rem;">
                     <div class="card-header">
@@ -111,6 +125,7 @@
                             <p>Seleccione un proveedor y una fecha para consultar el inventario</p>
                         </div>
                     </div>
+                </div>
                 </div>
             </div>
         </main>

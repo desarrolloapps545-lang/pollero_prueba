@@ -351,10 +351,104 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (e.key === 'Enter') formPrecio.dispatchEvent(new Event('submit'));
     });
 
+    // ===== PRECIOS DEL DÍA =====
+    const formPreciosDia = document.getElementById('formPreciosDia');
+    const btnTogglePreciosDia = document.getElementById('btnTogglePreciosDia');
+    const preciosDiaContenido = document.getElementById('preciosDiaContenido');
+    let preciosDiaAbierto = false;
+    let preciosDiaCache = {}; // producto -> {id, precio_dia}
+
+    async function cargarPreciosDia() {
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('precios')
+                .select('id, producto, precio_dia')
+                .order('producto', { ascending: true });
+            if (error) throw error;
+            preciosDiaCache = {};
+            (data || []).forEach(r => { preciosDiaCache[r.producto] = r; });
+            renderFormPreciosDia();
+        } catch (e) {
+            console.error('Error cargando precios del día:', e);
+            if (formPreciosDia) formPreciosDia.innerHTML = '<p style="color:var(--danger);">Error al cargar precios del día.</p>';
+        }
+    }
+
+    function renderFormPreciosDia() {
+        if (!formPreciosDia) return;
+        // Mostrar los 5 productos existentes en tabla precios; si hay menos, mostrar los que existan
+        const productos = Object.keys(preciosDiaCache);
+        if (productos.length === 0) {
+            formPreciosDia.innerHTML = '<p style="color:var(--text-secondary);">No hay productos en la tabla precios.</p>';
+            return;
+        }
+        let html = '<div style="display:grid; gap:0.75rem;">';
+        productos.forEach(prod => {
+            const row = preciosDiaCache[prod] || {};
+            const valor = row.precio_dia ?? '';
+            html += `
+            <div class="form-row" style="gap:0.75rem; align-items:end; flex-wrap:wrap; border:1px solid var(--border-color); border-radius:8px; padding:0.75rem;">
+                <div class="form-group" style="flex:1; min-width:160px; margin:0;">
+                    <label class="form-label">Producto</label>
+                    <input type="text" class="form-input" value="${escapeHtml(prod)}" readonly style="background:var(--bg-tertiary);">
+                </div>
+                <div class="form-group" style="flex:1; min-width:160px; margin:0;">
+                    <label class="form-label">Precio del día ($/kg)</label>
+                    <input type="number" class="form-input" step="0.01" min="0" id="precioDia_${cssSafe(prod)}" value="${valor}" placeholder="0.00">
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" data-save-precio="${escapeHtmlAttr(prod)}" style="height:fit-content;">Guardar</button>
+            </div>`;
+        });
+        html += '</div>';
+        formPreciosDia.innerHTML = html;
+
+        formPreciosDia.querySelectorAll('[data-save-precio]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const producto = btn.getAttribute('data-save-precio');
+                const input = document.getElementById('precioDia_' + cssSafe(producto));
+                const precio = parseFloat(input?.value);
+                if (!producto) return;
+                if (isNaN(precio) || precio < 0) { mostrarError('Ingrese un precio válido'); return; }
+                try {
+                    const existente = preciosDiaCache[producto];
+                    if (existente && existente.id) {
+                        const { error } = await window.supabaseClient.from('precios').update({ precio_dia: precio }).eq('id', existente.id);
+                        if (error) throw error;
+                    } else {
+                        const { error } = await window.supabaseClient.from('precios').insert([{ producto, precio_dia: precio }]);
+                        if (error) throw error;
+                    }
+                    mostrarExito(`Precio guardado: ${producto}`);
+                    await cargarPreciosDia();
+                } catch (e) {
+                    console.error('Error guardando precio del día:', e);
+                    mostrarError('Error al guardar precio del día');
+                }
+            });
+        });
+    }
+
+    function cssSafe(str) {
+        return String(str).replace(/[^a-zA-Z0-9_-]/g, '_');
+    }
+    function escapeHtmlAttr(text) {
+        return String(text ?? '').replace(/"/g, '&quot;');
+    }
+
+    if (btnTogglePreciosDia && preciosDiaContenido) {
+        btnTogglePreciosDia.addEventListener('click', async () => {
+            preciosDiaAbierto = !preciosDiaAbierto;
+            preciosDiaContenido.style.display = preciosDiaAbierto ? '' : 'none';
+            btnTogglePreciosDia.textContent = preciosDiaAbierto ? 'Ocultar' : 'Mostrar';
+            if (preciosDiaAbierto) await cargarPreciosDia();
+        });
+    }
+
     // Inicializar
     await cargarProveedores();
     // filterFecha se deja vacio
 });
+
 
 function mostrarExito(mensaje) {
     mostrarNotificacion(mensaje, 'success');

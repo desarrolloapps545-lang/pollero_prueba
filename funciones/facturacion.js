@@ -328,7 +328,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 html += `
                 <div style="border:1px solid #e9ecef;border-radius:10px;margin-bottom:1rem;overflow:hidden;background:#fff;">
                     <div style="display:flex;justify-content:space-between;align-items:center;padding:0.75rem 1rem;background:#f8fafc;border-bottom:1px solid #e9ecef;gap:1rem;flex-wrap:wrap;">
-                        <div style="font-weight:700;color:#2c3e50;">Pedido #${escapeHtml(String(numeroPedido))}</div>
+                        <div style="font-weight:700;color:#2c3e50;">Pedido N° ${escapeHtml(String(numeroPedido))}</div>
                         <div style="font-size:0.82rem;color:#6c757d;">${escapeHtml(fechaPedido)} · ${escapeHtml(clienteNom)}</div>
                         <div style="margin-left:auto;">
                             <button class="btn btn-danger btn-sm" onclick="eliminarPedido('${p.id}')">Eliminar</button>
@@ -701,7 +701,17 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     selectItemProveedor.addEventListener('change', cargarInventarioParaFactura);
-    inputItemFecha.addEventListener('change', cargarInventarioParaFactura);
+    inputItemFecha.addEventListener('change', async () => {
+        await cargarInventarioParaFactura();
+        const producto = selectItemProducto.value;
+        if (producto) {
+            const precioDia = await obtenerPrecioDia(producto);
+            if (precioDia !== null && !isNaN(precioDia) && precioDia > 0) {
+                inputPrecio.value = formatearMonedaCOP(precioDia);
+                validarLimites();
+            }
+        }
+    });
 
     // Toggle panel de clientes
     if (btnToggleClientes && clientesContenido) {
@@ -717,7 +727,24 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
-    selectItemProducto.addEventListener('change', () => {
+    async function obtenerPrecioDia(producto) {
+        if (!producto) return null;
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('precios')
+                .select('precio_dia')
+                .eq('producto', producto)
+                .limit(1);
+            if (error) throw error;
+            if (data && data.length > 0 && data[0].precio_dia != null) return parseFloat(data[0].precio_dia);
+            return null;
+        } catch (e) {
+            console.error('Error obteniendo precio del día:', e);
+            return null;
+        }
+    }
+
+    selectItemProducto.addEventListener('change', async () => {
         const producto = selectItemProducto.value;
         const disp = inventarioDisponible[producto];
         if (disp) {
@@ -732,6 +759,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                 inputPrecio.value = formatearMonedaCOP(kardex.precio_venta);
             } else {
                 inputPrecio.value = '';
+            }
+            // Priorizar precio del día (tabla precios) por producto
+            const precioDia = await obtenerPrecioDia(producto);
+            if (precioDia !== null && !isNaN(precioDia) && precioDia > 0) {
+                inputPrecio.value = formatearMonedaCOP(precioDia);
             }
         } else {
             spanPesoDisp.textContent = '-';
