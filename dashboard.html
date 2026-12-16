@@ -1,0 +1,280 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Pollero - Dashboard</title>
+    <link rel="stylesheet" href="estilos/responsivo.css">
+</head>
+<body>
+    <div class="dashboard-container">
+        <!-- Mobile Header -->
+        <header class="dashboard-header">
+            <div class="header-left">
+                <h1>🐔 Pollero</h1>
+            </div>
+            <div class="header-right">
+                <div class="user-info">
+                    <span id="userName">Usuario</span>
+                    <button id="logoutBtn" class="btn btn-secondary btn-sm">Cerrar sesión</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Desktop Sidebar -->
+        <aside class="sidebar" aria-label="Navegación principal">
+            <div class="sidebar-header">
+                <h1>🐔 Pollero</h1>
+            </div>
+            <nav class="sidebar-nav">
+                <a href="dashboard.html" class="sidebar-nav-item active" data-page="dashboard">
+                    <span class="sidebar-nav-icon">🏠</span>
+                    <span>Informes</span>
+                </a>
+                <a href="usuarios.html" class="sidebar-nav-item" data-page="usuarios">
+                    <span class="sidebar-nav-icon">👥</span>
+                    <span>Usuarios</span>
+                </a>
+                <a href="produccion.html" class="sidebar-nav-item" data-page="produccion">
+                    <span class="sidebar-nav-icon">🏭</span>
+                    <span>Producción</span>
+                </a>
+                <a href="facturacion.html" class="sidebar-nav-item" data-page="facturacion">
+                    <span class="sidebar-nav-icon">💰</span>
+                    <span>Facturación</span>
+                </a>
+                <a href="kardex.html" class="sidebar-nav-item" data-page="kardex">
+                    <span class="sidebar-nav-icon">📋</span>
+                    <span>Kardex</span>
+                </a>
+                <a href="finanzas.html" class="sidebar-nav-item" data-page="finanzas">
+                    <span class="sidebar-nav-icon">📊</span>
+                    <span>Finanzas</span>
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="sidebar-user">
+                    <button id="sidebarLogoutBtn" class="btn btn-secondary btn-sm" style="width: 100%;">Cerrar sesión</button>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="dashboard-main">
+            <div class="dashboard-content">
+                <h2>📊 Informes</h2>
+                <p id="welcomeMessage">Selecciona un informe y aplica los filtros para cruzar los datos.</p>
+
+                <!-- Filtros globales de fecha -->
+                <div class="filters-bar" id="filtrosGlobales" style="display:none;">
+                    <div class="filter-row">
+                        <div class="filter-box">
+                            <label class="form-label">Fecha desde</label>
+                            <input type="date" id="filtroFechaDesde" class="filter-date">
+                        </div>
+                        <div class="filter-box">
+                            <label class="form-label">Fecha hasta</label>
+                            <input type="date" id="filtroFechaHasta" class="filter-date">
+                        </div>
+                        <div class="filter-box">
+                            <label class="form-label">Proveedor</label>
+                            <select id="filtroProveedorGlobal" class="filter-select">
+                                <option value="">Todos los proveedores</option>
+                            </select>
+                        </div>
+                        <button id="btnAplicarFiltros" class="btn btn-primary btn-sm">Aplicar filtros</button>
+                        <button id="btnLimpiarFiltros" class="btn btn-secondary btn-sm">Limpiar</button>
+                    </div>
+                </div>
+
+                <!-- Pestañas de informes -->
+                <div class="reportes-tabs">
+                    <div class="tab-buttons">
+                        <button class="tab-btn active" data-tab="informeVentasClientes">Ventas por clientes</button>
+                        <button class="tab-btn" data-tab="informeGastosFechas">Gastos por fechas</button>
+                        <button class="tab-btn" data-tab="informeVentasProductos">Ventas por productos</button>
+                        <button class="tab-btn" data-tab="informeComprasProveedor">Compras por proveedor</button>
+                        <button class="tab-btn" data-tab="informeGanancias">Ganancias</button>
+                    </div>
+
+                    <!-- 1. Ventas por Clientes -->
+                    <div id="informeVentasClientes" class="tab-panel active">
+                        <div class="report-header">
+                            <h3>Ventas por clientes</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="descargarReporte('informeVentasClientes')">📥 Descargar Excel</button>
+                        </div>
+                        <div class="table-container">
+                            <div class="data-table-wrapper" id="wrapVentasClientes">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Fecha</th>
+                                            <th>Cliente</th>
+                                            <th class="text-center">Facturas</th>
+                                            <th class="text-center">Kg vendidos</th>
+                                            <th class="text-right">Total vendido</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbodyVentasClientes"></tbody>
+                                    <tfoot id="tfootVentasClientes"></tfoot>
+                                </table>
+                            </div>
+                            <div id="vacíoVentasClientes" class="finanzas-empty" style="display:none;"><p>No hay ventas en el rango filtrado.</p></div>
+                        </div>
+                    </div>
+
+                    <!-- 2. Gastos por Fechas -->
+                    <div id="informeGastosFechas" class="tab-panel">
+                        <div class="report-header">
+                            <h3>Gastos por fechas</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="descargarReporte('informeGastosFechas')">📥 Descargar Excel</button>
+                        </div>
+                        <div class="table-container">
+                            <div class="data-table-wrapper" id="wrapGastosFechas">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Fecha</th>
+                                            <th>Proveedor</th>
+                                            <th class="text-right">Marinado</th>
+                                            <th class="text-right">Nómina</th>
+                                            <th class="text-right">Arriendo</th>
+                                            <th class="text-right">Carro</th>
+                                            <th class="text-right">Gasolina</th>
+                                            <th class="text-right">Salmuera</th>
+                                            <th class="text-right">Sacos</th>
+                                            <th class="text-right">Compra pollo</th>
+                                            <th class="text-right">Total egresos</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbodyGastosFechas"></tbody>
+                                    <tfoot id="tfootGastosFechas"></tfoot>
+                                </table>
+                            </div>
+                            <div id="vacíoGastosFechas" class="finanzas-empty" style="display:none;"><p>No hay gastos en el rango filtrado.</p></div>
+                        </div>
+                    </div>
+
+                    <!-- 3. Ventas por Productos -->
+                    <div id="informeVentasProductos" class="tab-panel">
+                        <div class="report-header">
+                            <h3>Ventas por productos</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="descargarReporte('informeVentasProductos')">📥 Descargar Excel</button>
+                        </div>
+                        <div class="table-container">
+                            <div class="data-table-wrapper" id="wrapVentasProductos">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Fecha</th>
+                                            <th>Producto</th>
+                                            <th class="text-center">Kg vendidos</th>
+                                            <th class="text-center">Cantidad</th>
+                                            <th class="text-center">Bultos</th>
+                                            <th class="text-right">Total vendido</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbodyVentasProductos"></tbody>
+                                    <tfoot id="tfootVentasProductos"></tfoot>
+                                </table>
+                            </div>
+                            <div id="vacíoVentasProductos" class="finanzas-empty" style="display:none;"><p>No hay ventas de productos en el rango filtrado.</p></div>
+                        </div>
+                    </div>
+
+                    <!-- 4. Compras por Proveedor -->
+                    <div id="informeComprasProveedor" class="tab-panel">
+                        <div class="report-header">
+                            <h3>Compras por proveedor</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="descargarReporte('informeComprasProveedor')">📥 Descargar Excel</button>
+                        </div>
+                        <div class="table-container">
+                            <div class="data-table-wrapper" id="wrapComprasProveedor">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Fecha</th>
+                                            <th>Proveedor</th>
+                                            <th class="text-center">Entradas</th>
+                                            <th class="text-center">Kg pollo</th>
+                                            <th class="text-right">Precio/kg</th>
+                                            <th class="text-right">Total pollos</th>
+                                            <th class="text-right">Sacos</th>
+                                            <th class="text-right">Total</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbodyComprasProveedor"></tbody>
+                                    <tfoot id="tfootComprasProveedor"></tfoot>
+                                </table>
+                            </div>
+                            <div id="vacíoComprasProveedor" class="finanzas-empty" style="display:none;"><p>No hay compras en el rango filtrado.</p></div>
+                        </div>
+                    </div>
+
+                    <!-- 5. Ganancias -->
+                    <div id="informeGanancias" class="tab-panel">
+                        <div class="report-header">
+                            <h3>Ganancias</h3>
+                            <button class="btn btn-secondary btn-sm" onclick="descargarReporte('informeGanancias')">📥 Descargar Excel</button>
+                        </div>
+                        <div class="table-container">
+                            <div class="data-table-wrapper" id="wrapGanancias">
+                                <table class="data-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Fecha</th>
+                                            <th>Proveedor</th>
+                                            <th class="text-right">Total ingresos</th>
+                                            <th class="text-right">Total egresos</th>
+                                            <th class="text-right">Ganancia</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbodyGanancias"></tbody>
+                                    <tfoot id="tfootGanancias"></tfoot>
+                                </table>
+                            </div>
+                            <div id="vacioGanancias" class="finanzas-empty" style="display:none;"><p>No hay datos en el rango filtrado.</p></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+
+        <!-- Mobile Bottom Navigation -->
+        <nav class="bottom-nav" aria-label="Navegación principal">
+            <a href="dashboard.html" class="nav-item active" data-page="dashboard">
+                <span class="nav-icon">🏠</span>
+                <span class="nav-label">Informes</span>
+            </a>
+            <a href="usuarios.html" class="nav-item" data-page="usuarios">
+                <span class="nav-icon">👥</span>
+                <span class="nav-label">Usuarios</span>
+            </a>
+            <a href="produccion.html" class="nav-item" data-page="produccion">
+                <span class="nav-icon">🏭</span>
+                <span class="nav-label">Producción</span>
+            </a>
+            <a href="facturacion.html" class="nav-item" data-page="facturacion">
+                <span class="nav-icon">💰</span>
+                <span class="nav-label">Facturación</span>
+            </a>
+            <a href="kardex.html" class="nav-item" data-page="kardex">
+                <span class="nav-icon">📋</span>
+                <span class="nav-label">Kardex</span>
+            </a>
+            <a href="finanzas.html" class="nav-item" data-page="finanzas">
+                <span class="nav-icon">📊</span>
+                <span class="nav-label">Finanzas</span>
+            </a>
+        </nav>
+    </div>
+
+    <!-- Supabase JS Library -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+    <!-- App Scripts -->
+    <script src="funciones/coneccion.js"></script>
+    <script src="funciones/verificacion.js"></script>
+    <script src="funciones/dashboard.js"></script>
+</body>
+</html>
