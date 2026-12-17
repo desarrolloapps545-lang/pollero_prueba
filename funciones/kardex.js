@@ -137,6 +137,59 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
     }
 
+    function parseJSON(val) {
+        if (Array.isArray(val)) return val;
+        if (typeof val === 'string') {
+            try { return JSON.parse(val); } catch { return []; }
+        }
+        if (val && typeof val === 'object') return val;
+        return [];
+    }
+    function toNum(v) {
+        if (v === null || v === undefined) return 0;
+        if (typeof v === 'object') return parseFloat(v.valor ?? v.peso ?? v.bultos ?? v.porcentaje ?? v.cantidad ?? 0) || 0;
+        const n = parseFloat(String(v).replace(',', '.'));
+        return isNaN(n) ? 0 : n;
+    }
+    function normalizarFilasInventario(item) {
+        const rawProd = parseJSON(item.producto);
+        const rawPeso = parseJSON(item.peso);
+        const rawBultos = parseJSON(item.bultos);
+        const rawPorc = parseJSON(item.porcentajes);
+
+        if (Array.isArray(rawProd)) {
+            const pesos = Array.isArray(rawPeso) ? rawPeso : (rawPeso && typeof rawPeso === 'object' ? Object.values(rawPeso) : []);
+            const bultos = Array.isArray(rawBultos) ? rawBultos : (rawBultos && typeof rawBultos === 'object' ? Object.values(rawBultos) : []);
+            const porcs = Array.isArray(rawPorc) ? rawPorc : (rawPorc && typeof rawPorc === 'object' ? Object.values(rawPorc) : []);
+            return rawProd.map((p, i) => ({
+                producto: (p && typeof p === 'object') ? (p.nombre || p.producto || String(Object.values(p)[0] ?? '')) : String(p ?? ''),
+                peso: toNum(pesos[i]),
+                bultos: toNum(bultos[i]),
+                porcentaje: toNum(porcs[i])
+            })).filter(r => r.producto && r.producto !== 'undefined');
+        }
+
+        if (rawProd && typeof rawProd === 'object') {
+            const keys = Object.keys(rawProd);
+            const pesoMap = (rawPeso && typeof rawPeso === 'object' && !Array.isArray(rawPeso)) ? rawPeso : {};
+            const bultosMap = (rawBultos && typeof rawBultos === 'object' && !Array.isArray(rawBultos)) ? rawBultos : {};
+            const porcMap = (rawPorc && typeof rawPorc === 'object' && !Array.isArray(rawPorc)) ? rawPorc : {};
+            const pesoArr = Array.isArray(rawPeso) ? rawPeso : Object.values(pesoMap);
+            const bultosArr = Array.isArray(rawBultos) ? rawBultos : Object.values(bultosMap);
+            const porcArr = Array.isArray(rawPorc) ? rawPorc : Object.values(porcMap);
+            return keys.map((k, i) => {
+                const nombre = (typeof rawProd[k] === 'string') ? rawProd[k] : k;
+                return {
+                    producto: String(nombre ?? k),
+                    peso: toNum(pesoMap[k] ?? pesoArr[i]),
+                    bultos: toNum(bultosMap[k] ?? bultosArr[i]),
+                    porcentaje: toNum(porcMap[k] ?? porcArr[i])
+                };
+            }).filter(r => r.producto && r.producto !== 'undefined');
+        }
+        return [];
+    }
+
     function renderKardex(datos) {
         kardexBody.innerHTML = '';
 
@@ -145,16 +198,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         let totalValorAcum = 0;
 
         datos.forEach(item => {
-            const productos = item.producto || [];
-            const pesos = item.peso || [];
-            const bultos = item.bultos || [];
-            const porcentajes = item.porcentajes || [];
+            const filas = normalizarFilasInventario(item);
             const preciosGuardados = item.preciosGuardados || {};
 
-            productos.forEach((producto, index) => {
-                const peso = parseFloat(pesos[index]) || 0;
-                const bulto = parseInt(bultos[index]) || 0;
-                const porcentaje = parseFloat(porcentajes[index]) || 0;
+            filas.forEach((fila) => {
+                const peso = parseFloat(fila.peso) || 0;
+                const bulto = parseFloat(fila.bultos) || 0;
+                const porcentaje = parseFloat(fila.porcentaje) || 0;
+                const producto = fila.producto;
                 const precio = parseFloat(preciosGuardados[producto]) || 0;
                 const valor = peso * precio;
 
@@ -164,7 +215,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 const row = document.createElement('tr');
                 const tienePrecio = precio > 0;
-                const btnHtml = tienePrecio 
+                const btnHtml = tienePrecio
                     ? `<span class="precio-existente">$${precio.toFixed(2)}/kg</span>`
                     : `<button type="button" class="btn btn-sm btn-primary btn-precio" data-inventario-id="${item.id}" data-fecha="${formatearFecha(item.fecha)}" data-producto="${escapeHtml(producto)}">Definir precio</button>`;
 
