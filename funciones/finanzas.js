@@ -161,6 +161,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     formGasto.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (btnGuardarGastos && btnGuardarGastos.disabled) {
+            mostrarError('Ya existen gastos registrados para esta fecha/proveedor');
+            return;
+        }
 
         const fecha = finFecha.value;
 
