@@ -48,9 +48,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     const gastoSacos = document.getElementById('gastoSacos');
     const gastoCompraPollo = document.getElementById('gastoCompraPollo');
 
+    let gastosYaRegistrados = false;
     function setGuardarGastosBloqueado(bloqueado, motivo = '') {
+        gastosYaRegistrados = !!bloqueado;
         if (!btnGuardarGastos) return;
         btnGuardarGastos.disabled = !!bloqueado;
+        if (bloqueado) {
+            btnGuardarGastos.setAttribute('disabled', 'disabled');
+            btnGuardarGastos.setAttribute('aria-disabled', 'true');
+            btnGuardarGastos.style.pointerEvents = 'none';
+        } else {
+            btnGuardarGastos.removeAttribute('disabled');
+            btnGuardarGastos.setAttribute('aria-disabled', 'false');
+            btnGuardarGastos.style.pointerEvents = '';
+        }
         btnGuardarGastos.title = motivo || '';
         btnGuardarGastos.style.opacity = bloqueado ? '0.6' : '';
         btnGuardarGastos.style.cursor = bloqueado ? 'not-allowed' : '';
@@ -161,7 +172,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     formGasto.addEventListener('submit', async (e) => {
         e.preventDefault();
-        if (btnGuardarGastos && btnGuardarGastos.disabled) {
+        if (gastosYaRegistrados || (btnGuardarGastos && btnGuardarGastos.disabled)) {
             mostrarError('Ya existen gastos registrados para esta fecha/proveedor');
             return;
         }
