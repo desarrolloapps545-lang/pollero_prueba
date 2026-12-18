@@ -128,18 +128,55 @@ document.addEventListener('DOMContentLoaded', async () => {
         return fecha.toLocaleDateString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric' });
     }
 
+    function normalizarArray(val) {
+        if (Array.isArray(val)) return val;
+        if (val === null || val === undefined || val === '') return [];
+        if (typeof val === 'string') {
+            try { const p = JSON.parse(val); return Array.isArray(p) ? p : [p]; } catch { return [val]; }
+        }
+        return [val];
+    }
+
     function fechaDentroRango(fechaStr) {
         if (!filtros.fechaDesde && !filtros.fechaHasta) return true;
-        if (!fechaStr) return false;
-        const f = new Date(fechaStr + 'T00:00:00').getTime();
+        const fechas = normalizarArray(fechaStr);
+        if (fechas.length === 0) return false;
         const desde = filtros.fechaDesde ? new Date(filtros.fechaDesde + 'T00:00:00').getTime() : -Infinity;
         const hasta = filtros.fechaHasta ? new Date(filtros.fechaHasta + 'T00:00:00').getTime() : Infinity;
-        return f >= desde && f <= hasta;
+        return fechas.some(fs => {
+            if (!fs) return false;
+            const f = new Date(String(fs) + 'T00:00:00').getTime();
+            return !isNaN(f) && f >= desde && f <= hasta;
+        });
     }
 
     function coincideProveedor(prov) {
         if (!filtros.proveedor) return true;
-        return prov === filtros.proveedor;
+        const proveedores = normalizarArray(prov);
+        return proveedores.includes(filtros.proveedor);
+    }
+
+    function itemCoincideFiltro(fechaItem, proveedorItem) {
+        const f = fechaItem ?? '';
+        const p = proveedorItem ?? '';
+        const fechaOk = (!filtros.fechaDesde && !filtros.fechaHasta) ? true : (() => {
+            if (!f) return false;
+            const t = new Date(String(f) + 'T00:00:00').getTime();
+            const desde = filtros.fechaDesde ? new Date(filtros.fechaDesde + 'T00:00:00').getTime() : -Infinity;
+            const hasta = filtros.fechaHasta ? new Date(filtros.fechaHasta + 'T00:00:00').getTime() : Infinity;
+            return !isNaN(t) && t >= desde && t <= hasta;
+        })();
+        const provOk = !filtros.proveedor ? true : (p === filtros.proveedor);
+        return fechaOk && provOk;
+    }
+
+    function fechaMostrar(fechaVal) {
+        const fechas = normalizarArray(fechaVal).filter(Boolean);
+        if (filtros.fechaDesde) {
+            const match = fechas.find(f => itemCoincideFiltro(f, filtros.proveedor || null) || (String(f) >= filtros.fechaDesde && (!filtros.fechaHasta || String(f) <= filtros.fechaHasta)));
+            if (match) return match;
+        }
+        return fechas[0] || '';
     }
 
     // ========== CARGA DE TODOS LOS INFORMES ==========
@@ -163,8 +200,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const { data, error } = await window.supabaseClient
                 .from('facturas')
-                .select('cliente, producto, cantidad, total, fecha, proveedor')
-                .order('fecha', { ascending: false });
+                .select('cliente, producto, cantidad, precio, total, fecha, proveedor')
+                .order('created_at', { ascending: false });
             if (error) throw error;
 
             const facturas = (data || []).filter(f => fechaDentroRango(f.fecha) && coincideProveedor(f.proveedor));
@@ -175,22 +212,37 @@ document.addEventListener('DOMContentLoaded', async () => {
                 return;
             }
 
-            // Agrupar por fecha + cliente (muestra fecha de la factura)
+            // Agrupar por fecha + cliente (solo ítems que coinciden con filtro)
             const porClave = {};
             facturas.forEach(f => {
-                const fecha = f.fecha || '';
-                const cliente = f.cliente || 'Sin cliente';
-                const clave = `${fecha}__${cliente}`;
+                const fechasArr = normalizarArray(f.fecha);
+                const proveedoresArr = normalizarArray(f.proveedor);
                 const cantidades = parseJSONB(f.cantidad);
+                const precios = parseJSONB(f.precio);
+                const cliente = f.cliente || 'Sin cliente';
                 let kg = 0;
-                cantidades.forEach(c => { kg += parseFloat(c?.valor ?? c ?? 0) || 0; });
-
+                let total = 0;
+                let conto = false;
+                const len = Math.max(fechasArr.length, proveedoresArr.length, cantidades.length, precios.length, 1);
+                for (let i = 0; i < len; i++) {
+                    const fItem = fechasArr[i] ?? fechasArr[0] ?? '';
+                    const pItem = proveedoresArr[i] ?? proveedoresArr[0] ?? '';
+                    if (!itemCoincideFiltro(fItem, pItem)) continue;
+                    conto = true;
+                    const cant = parseFloat(cantidades[i]?.valor ?? cantidades[i] ?? 0) || 0;
+                    const precio = parseFloat(precios[i]?.valor ?? precios[i] ?? 0) || 0;
+                    kg += cant;
+                    total += cant * precio;
+                }
+                if (!conto) return;
+                const fecha = fechaMostrar(f.fecha) || filtros.fechaDesde || '';
+                const clave = `${fecha}__${cliente}`;
                 if (!porClave[clave]) {
                     porClave[clave] = { fecha, cliente, facturas: 0, kg: 0, total: 0 };
                 }
                 porClave[clave].facturas++;
                 porClave[clave].kg += kg;
-                porClave[clave].total += parseFloat(f.total) || 0;
+                porClave[clave].total += total;
             });
 
             tbody.innerHTML = '';
@@ -327,7 +379,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const { data, error } = await window.supabaseClient
                 .from('facturas')
                 .select('producto, precio, cantidad, bultos, total, fecha, proveedor')
-                .order('fecha', { ascending: false });
+                .order('created_at', { ascending: false });
             if (error) throw error;
 
             const facturas = (data || []).filter(f => fechaDentroRango(f.fecha) && coincideProveedor(f.proveedor));
@@ -338,16 +390,22 @@ document.addEventListener('DOMContentLoaded', async () => {
                 return;
             }
 
-            // Agrupar por fecha + producto (fecha de factura)
+            // Agrupar por fecha + producto (solo ítems que coinciden con filtro)
             const porClave = {};
             facturas.forEach(f => {
-                const fecha = f.fecha || '';
+                const fechasArr = normalizarArray(f.fecha);
+                const proveedoresArr = normalizarArray(f.proveedor);
                 const productos = parseJSONB(f.producto);
                 const precios = parseJSONB(f.precio);
                 const cantidades = parseJSONB(f.cantidad);
                 const bultos = parseJSONB(f.bultos);
 
                 productos.forEach((prod, idx) => {
+                    const fItem = fechasArr[idx] ?? fechasArr[0] ?? '';
+                    const pItem = proveedoresArr[idx] ?? proveedoresArr[0] ?? '';
+                    if (!itemCoincideFiltro(fItem, pItem)) return;
+
+                    const fecha = filtros.fechaDesde ? (fItem || fechaMostrar(f.fecha) || filtros.fechaDesde) : (fItem || fechaMostrar(f.fecha) || '');
                     const kg = parseFloat(cantidades[idx]?.valor ?? cantidades[idx] ?? 0) || 0;
                     const cant = parseFloat(cantidades[idx]?.valor ?? cantidades[idx] ?? 0) || 0;
                     const bult = parseFloat(bultos[idx]?.valor ?? bultos[idx] ?? 0) || 0;
@@ -521,31 +579,42 @@ document.addEventListener('DOMContentLoaded', async () => {
         vacio.style.display = 'none';
 
         try {
-            // Ingresos: facturas (fecha factura)
+            // Ingresos: facturas (sumar solo ítems que coinciden fecha+proveedor)
             const { data: facturas, error: errFac } = await window.supabaseClient
                 .from('facturas')
-                .select('fecha, proveedor, total');
+                .select('fecha, proveedor, precio, cantidad, total, created_at')
+                .order('created_at', { ascending: false });
             if (errFac) throw errFac;
 
-            // Egresos: finanzas (fecha + proveedor) -> valor_egresos
+            // Egresos: finanzas (filtrar proveedor en cliente)
             let finQuery = window.supabaseClient.from('finanzas').select('fecha, proveedor, valor_egresos');
             if (filtros.fechaDesde) finQuery = finQuery.gte('fecha', filtros.fechaDesde);
             if (filtros.fechaHasta) finQuery = finQuery.lte('fecha', filtros.fechaHasta);
-            if (filtros.proveedor) finQuery = finQuery.eq('proveedor', filtros.proveedor);
             const { data: gastos, error: errGas } = await finQuery;
             if (errGas) throw errGas;
 
             const porClave = {}; // fecha__proveedor -> {fecha, proveedor, ingresos, egresos}
 
             (facturas || []).filter(f => fechaDentroRango(f.fecha) && coincideProveedor(f.proveedor)).forEach(f => {
-                const fecha = f.fecha || '';
-                const proveedor = f.proveedor || 'Sin proveedor';
-                const clave = `${fecha}__${proveedor}`;
-                if (!porClave[clave]) porClave[clave] = { fecha, proveedor, ingresos: 0, egresos: 0 };
-                porClave[clave].ingresos += parseFloat(f.total) || 0;
+                const fechasArr = normalizarArray(f.fecha);
+                const proveedoresArr = normalizarArray(f.proveedor);
+                const precios = parseJSONB(f.precio);
+                const cantidades = parseJSONB(f.cantidad);
+                const len = Math.max(fechasArr.length, proveedoresArr.length, precios.length, cantidades.length, 1);
+                for (let i = 0; i < len; i++) {
+                    const fItem = fechasArr[i] ?? fechasArr[0] ?? '';
+                    const pItem = proveedoresArr[i] ?? proveedoresArr[0] ?? 'Sin proveedor';
+                    if (!itemCoincideFiltro(fItem, pItem)) continue;
+                    const fecha = filtros.fechaDesde ? (fItem || fechaMostrar(f.fecha) || filtros.fechaDesde) : (fItem || fechaMostrar(f.fecha) || '');
+                    const clave = `${fecha}__${pItem || 'Sin proveedor'}`;
+                    if (!porClave[clave]) porClave[clave] = { fecha, proveedor: pItem || 'Sin proveedor', ingresos: 0, egresos: 0 };
+                    const precioKg = parseFloat(precios[i]?.valor ?? precios[i] ?? 0) || 0;
+                    const cant = parseFloat(cantidades[i]?.valor ?? cantidades[i] ?? 0) || 0;
+                    porClave[clave].ingresos += (precioKg * cant);
+                }
             });
 
-            (gastos || []).filter(g => fechaDentroRango(g.fecha) && coincideProveedor(g.proveedor)).forEach(g => {
+            (gastos || []).filter(g => fechaDentroRango(g.fecha) && (!filtros.proveedor || coincideProveedor(g.proveedor))).forEach(g => {
                 const fecha = g.fecha || '';
                 const proveedor = g.proveedor || 'Sin proveedor';
                 const clave = `${fecha}__${proveedor}`;
