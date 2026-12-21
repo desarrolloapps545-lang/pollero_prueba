@@ -963,15 +963,17 @@ document.addEventListener('DOMContentLoaded', async () => {
                 listaFacturas.innerHTML = `<p class="text-center" style="color:var(--text-secondary); padding:1rem;">No hay facturas registradas</p>`;
             } else {
                 let html = `<table class="table-wrap">
-                    <thead><tr><th>N° Factura</th><th>Fecha factura</th><th>Cliente</th><th style="text-align:right">Total</th><th style="text-align:center">Acciones</th></tr></thead>
+                    <thead><tr><th>N° Factura</th><th>Fecha factura</th><th>Cliente</th><th>Método de pago</th><th style="text-align:right">Total</th><th style="text-align:center">Acciones</th></tr></thead>
                     <tbody>`;
                 data.forEach(f => {
                     // created_at = fecha de creación de la factura
                     const fechaFactura = f.created_at ? new Date(f.created_at).toLocaleDateString('es-CO') : '-';
+                    const metodoPago = (f.metodo_pago || '').toString().trim() || '-';
                     html += `<tr>
                         <td style="font-weight:700;">#${escapeHtml(String(f.id ?? '-'))}</td>
                         <td>${fechaFactura}</td>
                         <td>${escapeHtml(f.cliente || '-')}</td>
+                        <td>${escapeHtml(metodoPago)}</td>
                         <td style="text-align:right" class="text-mono text-primary">${formatearMonedaCOP(parseFloat(f.total || 0))}</td>
                         <td style="text-align:center; white-space:nowrap;">
                             <button class="btn btn-secondary btn-sm" onclick="verLoteFactura('${f.id}')" title="Ver lote" style="margin-right:0.25rem;">Lote</button>
@@ -1460,11 +1462,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                 : 'N/A';
 
             const metodoPago = (factura.metodo_pago || '').toString().trim();
-            const metodoPagoHtml = metodoPago ? `
+            const metodoPagoHtml = `
                     <div style="background:#f8fafc;border:1px solid #e9ecef;border-radius:10px;padding:0.85rem;">
                         <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:.04em;color:#6c757d;margin-bottom:0.35rem;">Método de pago</div>
-                        <div style="font-weight:600;color:#2c3e50;">${escapeHtml(metodoPago)}</div>
-                    </div>` : '';
+                        <div style="font-weight:600;color:#2c3e50;">${escapeHtml(metodoPago || '-')}</div>
+                    </div>`;
 
             // Generar HTML del detalle
             let html = `
