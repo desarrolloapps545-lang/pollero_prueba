@@ -286,7 +286,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         // Calcular balance
         const ingresos = await obtenerTotalIngresos(fecha, proveedor);
-        const egresos = await obtenerTotalEgresos(fecha);
+        const egresos = await obtenerTotalEgresos(fecha, proveedor);
 
         totalIngresos.textContent = '$' + ingresos.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         totalEgresos.textContent = '$' + egresos.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
