@@ -369,14 +369,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     async function obtenerTotalEgresos(fecha, proveedor) {
         try {
-            // finanzas NO tiene columna proveedor, solo filtramos por fecha
             let query = window.supabaseClient
                 .from('finanzas')
-                .select('valor_egresos')
+                .select('valor_egresos, proveedor')
                 .eq('fecha', fecha);
+            if (proveedor) query = query.eq('proveedor', proveedor);
             const { data, error } = await query;
             if (error) return 0;
-            return data?.reduce((acc, cur) => acc + (parseFloat(cur.valor_egresos) || 0), 0) || 0;
+            return (data || []).reduce((acc, cur) => acc + (parseFloat(cur.valor_egresos) || 0), 0);
         } catch {
             return 0;
         }
@@ -413,7 +413,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             // fecha/proveedor en facturas ahora son JSONB (arrays por item)
             const { data, error } = await window.supabaseClient
                 .from('facturas')
-                .select('fecha, producto, precio, cantidad, bultos, total, proveedor, created_at')
+                .select('id, cliente, fecha, producto, precio, cantidad, bultos, total, proveedor, created_at')
                 .order('created_at', { ascending: false });
 
             if (error) throw error;
@@ -458,6 +458,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 let suma = 0;
                 const len = Math.max(fechas.length, proveedores.length, precios.length, cantidades.length, 1);
                 let matchedAny = false;
+                let sumaItemsMatched = 0;
                 for (let i = 0; i < len; i++) {
                     const f = fechas[i] ?? fechas[0];
                     const p = proveedores[i] ?? proveedores[0];
@@ -467,11 +468,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                         matchedAny = true;
                         const precioKg = parseFloat(precios[i]?.valor ?? precios[i] ?? 0);
                         const cant = parseFloat(cantidades[i]?.valor ?? cantidades[i] ?? 0);
-                        suma += precioKg * cant;
+                        sumaItemsMatched += precioKg * cant;
                     }
                 }
-                // Fallback para facturas antiguas sin arrays por item
-                if (!matchedAny && fechas.length <= 1 && proveedores.length <= 1) {
+                if (matchedAny) {
+                    suma += sumaItemsMatched;
+                } else if (fechas.length <= 1 && proveedores.length <= 1) {
+                    // Fallback legacy: factura completa de un solo proveedor/fecha
                     const matchFecha = !fecha || (fechas[0] === fecha);
                     const matchProv = !proveedor || (proveedores[0] === proveedor);
                     if (matchFecha && matchProv) suma += parseFloat(cur.total) || 0;
@@ -486,6 +489,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     function procesarVentas(facturas, fechaFiltro, proveedorFiltro) {
         const porFecha = {};
         const porProducto = {};
+        const porFactura = [];
 
         facturas.forEach(factura => {
             const fechasArr = Array.isArray(factura.fecha) ? factura.fecha : (factura.fecha ? [factura.fecha] : []);
@@ -501,6 +505,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
 
             let facturaContada = false;
+            let kgFactura = 0;
+            let totalFactura = 0;
+            let bultosFactura = 0;
+            const itemsFactura = [];
             productos.forEach((prod, idx) => {
                 const fItem = fechasArr[idx] ?? fechasArr[0];
                 const pItem = proveedoresArr[idx] ?? proveedoresArr[0];
@@ -516,6 +524,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (!facturaContada) { porFecha[fecha].facturas++; facturaContada = true; }
                 porFecha[fecha].kg += cant;
                 porFecha[fecha].total += subtotal;
+                kgFactura += cant;
+                totalFactura += subtotal;
+                bultosFactura += bult;
+                itemsFactura.push({ producto: prod, kg: cant, bultos: bult, precio: precioKg, total: subtotal });
 
                 if (!porProducto[prod]) {
                     porProducto[prod] = { kg: 0, cantidad: 0, bultos: 0, total: 0, precioKg: 0 };
@@ -526,29 +538,90 @@ document.addEventListener('DOMContentLoaded', async () => {
                 porProducto[prod].total += subtotal;
                 if (precioKg > 0) porProducto[prod].precioKg = precioKg;
             });
+
+            if (facturaContada) {
+                porFactura.push({
+                    fecha,
+                    id: factura.id ?? '-',
+                    cliente: factura.cliente || 'Sin cliente',
+                    kg: kgFactura,
+                    bultos: bultosFactura,
+                    total: totalFactura,
+                    items: itemsFactura
+                });
+            }
         });
 
-        renderVentasDia(porFecha);
+        renderVentasDia(porFecha, porFactura, proveedorFiltro);
         renderVentasProducto(porProducto);
     }
 
-    function renderVentasDia(porFecha) {
+    function renderVentasDia(porFecha, porFactura = [], proveedorFiltro = '') {
         tbodyVentasDia.innerHTML = '';
-        const fechas = Object.keys(porFecha).sort().reverse();
+        const filas = (porFactura && porFactura.length)
+            ? porFactura.sort((a,b) => String(b.fecha).localeCompare(String(a.fecha)) || (b.id - a.id))
+            : Object.keys(porFecha).sort().reverse().map(fecha => ({ fecha, id: '-', cliente: `${porFecha[fecha].facturas} factura(s)`, kg: porFecha[fecha].kg, bultos: 0, total: porFecha[fecha].total, items: [] }));
 
-        fechas.forEach(fecha => {
-            const d = porFecha[fecha];
-            const tr = document.createElement('tr');
-            tr.innerHTML = `
-                <td>${formatearFecha(fecha)}</td>
-                <td class="text-center">${d.facturas}</td>
-                <td class="text-center">${d.kg.toFixed(2)}</td>
-                <td class="text-right">$${d.total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-            `;
-            tbodyVentasDia.appendChild(tr);
+        filas.forEach(d => {
+            const etiqueta = d.id !== '-' ? `#${d.id} · ${escapeHtml(d.cliente || '')}` : escapeHtml(d.cliente || '-');
+            const items = (d.items && d.items.length) ? d.items : [{ producto: '-', kg: d.kg, bultos: d.bultos || 0, precio: (d.kg > 0 ? d.total / d.kg : 0), total: d.total }];
+            items.forEach((it, idx) => {
+                const tr = document.createElement('tr');
+                const cellStyle = 'vertical-align:middle;';
+                const fechaCell = idx === 0 ? `<td rowspan="${items.length}" style="${cellStyle}">${formatearFecha(d.fecha)}</td>` : '';
+                const facturaCell = idx === 0 ? `<td rowspan="${items.length}" style="${cellStyle}">${etiqueta}${proveedorFiltro ? ` <span style="color:var(--text-secondary);font-size:0.75rem;">(${escapeHtml(proveedorFiltro)})</span>` : ''}</td>` : '';
+                tr.innerHTML = `
+                    ${fechaCell}
+                    ${facturaCell}
+                    <td style="${cellStyle} text-align:center;">${escapeHtml(it.producto ?? '-')}</td>
+                    <td class="text-center" style="${cellStyle}">${Number(it.kg || 0).toFixed(2)}</td>
+                    <td class="text-center" style="${cellStyle}">${Number(it.bultos || 0).toLocaleString()}</td>
+                    <td class="text-right" style="${cellStyle}">$${Number(it.precio || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                    <td class="text-right" style="${cellStyle}">$${Number(it.total || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                `;
+                tbodyVentasDia.appendChild(tr);
+            });
         });
 
-        ventasDiaVacio.style.display = fechas.length === 0 ? 'block' : 'none';
+        // Fila total
+        const totalKg = filas.reduce((s, x) => s + (Number(x.kg) || 0), 0);
+        const totalVenta = filas.reduce((s, x) => s + (Number(x.total) || 0), 0);
+        const totalBultos = filas.reduce((s, x) => s + (Number(x.bultos) || 0), 0);
+        if (filas.length > 0) {
+            const trTotal = document.createElement('tr');
+            trTotal.innerHTML = `
+                <td colspan="3"><strong>Total</strong></td>
+                <td class="text-center"><strong>${totalKg.toFixed(2)}</strong></td>
+                <td class="text-center"><strong>${totalBultos.toLocaleString()}</strong></td>
+                <td></td>
+                <td class="text-right"><strong>$${totalVenta.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
+            `;
+            tbodyVentasDia.appendChild(trTotal);
+        }
+
+        ventasDiaVacio.style.display = filas.length === 0 ? 'block' : 'none';
+        const numFacturas = filas.length;
+        if (ventasDiaResumen) {
+            ventasDiaResumen.innerHTML = `
+                <div class="finanzas-stats" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap:0.75rem;">
+                    <div class="finanzas-stat-card" style="padding:0.9rem;">
+                        <span class="finanzas-stat-label">Facturas</span>
+                        <p class="finanzas-stat-value" style="font-size:1.35rem; color:var(--primary);">${numFacturas}</p>
+                    </div>
+                    <div class="finanzas-stat-card" style="padding:0.9rem;">
+                        <span class="finanzas-stat-label">Bultos</span>
+                        <p class="finanzas-stat-value" style="font-size:1.35rem; color:var(--text-primary);">${totalBultos.toLocaleString()}</p>
+                    </div>
+                    <div class="finanzas-stat-card" style="padding:0.9rem;">
+                        <span class="finanzas-stat-label">Kg Vendidos</span>
+                        <p class="finanzas-stat-value" style="font-size:1.35rem; color:var(--success);">${totalKg.toFixed(2)}</p>
+                    </div>
+                    <div class="finanzas-stat-card" style="padding:0.9rem;">
+                        <span class="finanzas-stat-label">Total</span>
+                        <p class="finanzas-stat-value" style="font-size:1.35rem; color:var(--primary);">$${totalVenta.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                    </div>
+                </div>`;
+        }
     }
 
     function renderVentasProducto(porProducto) {
@@ -570,6 +643,28 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
 
         ventasProductoVacio.style.display = productos.length === 0 ? 'block' : 'none';
+    }
+
+    // Toggle Ventas por Día
+    const btnToggleVentasDia = document.getElementById('btnToggleVentasDia');
+    const ventasDiaBody = document.getElementById('ventasDiaBody');
+    const ventasDiaDetalle = document.getElementById('ventasDiaDetalle');
+    const ventasDiaResumen = document.getElementById('ventasDiaResumen');
+    const toggleVentasDia = document.getElementById('toggleVentasDia');
+    function setVentasDiaVisible(visible) {
+        if (!btnToggleVentasDia) return;
+        if (ventasDiaDetalle) ventasDiaDetalle.style.display = visible ? '' : 'none';
+        btnToggleVentasDia.textContent = visible ? 'Ocultar' : 'Mostrar';
+        btnToggleVentasDia.setAttribute('aria-expanded', visible ? 'true' : 'false');
+    }
+    if (btnToggleVentasDia) {
+        let visible = false; // inicia oculto: solo resumen
+        setVentasDiaVisible(visible);
+        btnToggleVentasDia.addEventListener('click', (e) => { e.stopPropagation(); visible = !visible; setVentasDiaVisible(visible); });
+        if (toggleVentasDia) toggleVentasDia.addEventListener('click', (e) => {
+            if (e.target && e.target.id === 'btnToggleVentasDia') return;
+            visible = !visible; setVentasDiaVisible(visible);
+        });
     }
 
     // ========== DESCARGAR EXCEL (formato tabla) ==========

@@ -216,8 +216,9 @@
                                 <div class="form-group" style="flex: 1; min-width: 130px; margin-bottom: 0;">
                                     <label class="form-label">🐔 Compra Pollo</label>
                                     <input type="text" id="gastoCompraPollo" class="form-input" readonly>
-                                </div>
-                            </div>
+                        </div>
+                        </div>
+                    </div>
                             <div style="margin-top: 1rem; display: flex; gap: 0.5rem; justify-content: flex-end;">
                                 <button type="submit" class="btn btn-primary">💾 Guardar Gastos Fijos</button>
                             </div>
@@ -282,33 +283,40 @@
                     </div>
                 </div>
 
-                <!-- Ventas por Día (al final) -->
-                <div class="finanzas-card">
-                    <div class="finanzas-card-header">
-                        <h4 class="finanzas-card-title">📈 Ventas por Día </h4>
+                                <!-- Ventas por Día (al final) -->
+                <div class="finanzas-card" style="min-width:0; overflow:hidden;">
+                    <div class="finanzas-card-header" style="cursor:pointer; user-select:none;" id="toggleVentasDia">
+                        <h4 class="finanzas-card-title">📈 Ventas por Día</h4>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnToggleVentasDia" aria-expanded="false">Mostrar</button>
                     </div>
-                    <div class="finanzas-card-body">
-                        <div class="finanzas-table-wrapper" id="tableVentasDia" role="region" aria-label="Ventas por día">
-                            <table class="finanzas-table">
-                                <thead>
-                                    <tr>
-                                        <th>Fecha</th>
-                                        <th class="text-center">Facturas</th>
-                                        <th class="text-center">Kg Vendidos</th>
-                                        <th class="text-right">Total Día</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="tbodyVentasDia">
-                                </tbody>
-                            </table>
-                        </div>
-                        <div id="ventasDiaVacio" class="finanzas-empty">
-                            <p>No hay ventas en esta fecha</p>
+                    <div class="finanzas-card-body" id="ventasDiaBody" style="min-width:0; overflow:hidden;">
+                        <div id="ventasDiaResumen" style="padding:0.25rem 0;"></div>
+                        <div id="ventasDiaDetalle" style="display:none; margin-top:0.75rem; min-width:0; max-width:100%; overflow:hidden;">
+                            <div class="finanzas-table-wrapper" id="tableVentasDia" role="region" aria-label="Ventas por día" style="overflow-x:auto; max-width:100%; width:100%;">
+                                <table class="finanzas-table" style="width:100%; min-width:760px; table-layout:fixed;">
+                                    <thead>
+                                        <tr>
+                                            <th style="width:100px;">Fecha</th>
+                                            <th style="width:160px;">Factura / Cliente</th>
+                                            <th>Producto</th>
+                                            <th class="text-center" style="width:80px;">Kg</th>
+                                            <th class="text-center" style="width:70px;">Bultos</th>
+                                            <th class="text-right" style="width:110px;">Precio</th>
+                                            <th class="text-right" style="width:120px;">Total</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="tbodyVentasDia">
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div id="ventasDiaVacio" class="finanzas-empty">
+                                <p>No hay ventas en esta fecha</p>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Detalle de Ventas por Producto -->
+<!-- Detalle de Ventas por Producto -->
                 <div class="finanzas-card">
                     <div class="finanzas-card-header">
                         <h4 class="finanzas-card-title">📦 Detalle de Ventas por Producto</h4>

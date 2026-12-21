@@ -920,12 +920,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 listaFacturas.innerHTML = `<p class="text-center" style="color:var(--text-secondary); padding:1rem;">No hay facturas registradas</p>`;
             } else {
                 let html = `<table class="table-wrap">
-                    <thead><tr><th>Fecha factura</th><th>Cliente</th><th style="text-align:right">Total</th><th style="text-align:center">Acciones</th></tr></thead>
+                    <thead><tr><th>N° Factura</th><th>Fecha factura</th><th>Cliente</th><th style="text-align:right">Total</th><th style="text-align:center">Acciones</th></tr></thead>
                     <tbody>`;
                 data.forEach(f => {
                     // created_at = fecha de creación de la factura
                     const fechaFactura = f.created_at ? new Date(f.created_at).toLocaleDateString('es-CO') : '-';
                     html += `<tr>
+                        <td style="font-weight:700;">#${escapeHtml(String(f.id ?? '-'))}</td>
                         <td>${fechaFactura}</td>
                         <td>${escapeHtml(f.cliente || '-')}</td>
                         <td style="text-align:right" class="text-mono text-primary">${formatearMonedaCOP(parseFloat(f.total || 0))}</td>
@@ -1272,7 +1273,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const { data: factura, error } = await window.supabaseClient
                 .from('facturas')
-                .select('id, producto, fecha, proveedor')
+                .select('id, producto, fecha, proveedor, cantidad, bultos, precio')
                 .eq('id', id)
                 .single();
 
@@ -1282,36 +1283,71 @@ document.addEventListener('DOMContentLoaded', async () => {
             const productos = parseJSONB(factura.producto);
             const fechas = parseJSONB(factura.fecha);
             const proveedores = parseJSONB(factura.proveedor);
+            const cantidades = parseJSONB(factura.cantidad);
+            const bultosArr = parseJSONB(factura.bultos);
+            const preciosArr = parseJSONB(factura.precio);
 
-            let html = `
-                <div style="border:1px solid #e9ecef;border-radius:10px;overflow:hidden;">
-                    <table style="width:100%;border-collapse:collapse;font-size:0.88rem;">
-                        <thead>
-                            <tr style="background:#f8fafc;">
-                                <th style="padding:0.75rem 1rem;text-align:left;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.75rem;text-transform:uppercase;letter-spacing:.04em;">Producto</th>
-                                <th style="padding:0.75rem 1rem;text-align:left;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.75rem;text-transform:uppercase;letter-spacing:.04em;">Proveedor</th>
-                                <th style="padding:0.75rem 1rem;text-align:left;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.75rem;text-transform:uppercase;letter-spacing:.04em;">Fecha</th>
-                            </tr>
-                        </thead>
-                        <tbody>`;
-
+            // Agrupar por lote (proveedor + fecha)
+            const grupos = {};
             productos.forEach((p, i) => {
                 const prov = proveedores[i] ?? '-';
                 const fec = fechas[i] ?? '-';
-                html += `
-                    <tr>
-                        <td style="padding:0.75rem 1rem;border-bottom:1px solid #f1f3f5;color:#2c3e50;font-weight:500;">${escapeHtml(p)}</td>
-                        <td style="padding:0.75rem 1rem;border-bottom:1px solid #f1f3f5;color:#495057;">${escapeHtml(prov)}</td>
-                        <td style="padding:0.75rem 1rem;border-bottom:1px solid #f1f3f5;color:#495057;">${escapeHtml(fec)}</td>
-                    </tr>`;
+                const key = `${prov}__${fec}`;
+                if (!grupos[key]) grupos[key] = { proveedor: prov, fecha: fec, items: [], totalKg: 0, totalBultos: 0, totalValor: 0 };
+                const kg = parseFloat(cantidades[i]?.valor ?? cantidades[i] ?? 0) || 0;
+                const bult = parseFloat(bultosArr[i]?.valor ?? bultosArr[i] ?? 0) || 0;
+                const precio = parseFloat(preciosArr[i]?.valor ?? preciosArr[i] ?? 0) || 0;
+                grupos[key].items.push({ producto: p, kg, bultos: bult, precio, total: kg * precio });
+                grupos[key].totalKg += kg;
+                grupos[key].totalBultos += bult;
+                grupos[key].totalValor += kg * precio;
             });
 
-            html += `
+            let html = '';
+            Object.values(grupos).forEach(g => {
+                html += `
+                <div style="border:1px solid #e9ecef;border-radius:10px;overflow:hidden;margin-bottom:0.9rem;">
+                    <div style="padding:0.7rem 1rem;background:#f8fafc;border-bottom:1px solid #e9ecef;display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;">
+                        <div style="font-weight:700;color:#2c3e50;">Lote: ${escapeHtml(String(g.proveedor))}</div>
+                        <div style="color:#6c757d;font-size:0.85rem;">Fecha: ${escapeHtml(String(g.fecha))}</div>
+                    </div>
+                    <table style="width:100%;border-collapse:collapse;font-size:0.88rem;">
+                        <thead>
+                            <tr style="background:#fff;">
+                                <th style="padding:0.7rem 1rem;text-align:left;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.72rem;text-transform:uppercase;">Producto</th>
+                                <th style="padding:0.7rem 1rem;text-align:center;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.72rem;text-transform:uppercase;">Kg vendidos</th>
+                                <th style="padding:0.7rem 1rem;text-align:center;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.72rem;text-transform:uppercase;">Bultos</th>
+                                <th style="padding:0.7rem 1rem;text-align:right;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.72rem;text-transform:uppercase;">Precio/kg</th>
+                                <th style="padding:0.7rem 1rem;text-align:right;border-bottom:1px solid #e9ecef;color:#6c757d;font-size:0.72rem;text-transform:uppercase;">Total</th>
+                            </tr>
+                        </thead>
+                        <tbody>`;
+                g.items.forEach(it => {
+                    html += `
+                            <tr>
+                                <td style="padding:0.7rem 1rem;border-bottom:1px solid #f1f3f5;color:#2c3e50;font-weight:500;">${escapeHtml(it.producto ?? '-')}</td>
+                                <td style="padding:0.7rem 1rem;border-bottom:1px solid #f1f3f5;text-align:center;color:#495057;">${Number(it.kg).toFixed(2)}</td>
+                                <td style="padding:0.7rem 1rem;border-bottom:1px solid #f1f3f5;text-align:center;color:#495057;">${Number(it.bultos).toFixed(2)}</td>
+                                <td style="padding:0.7rem 1rem;border-bottom:1px solid #f1f3f5;text-align:right;color:#495057;">${formatearMonedaCOP(it.precio)}</td>
+                                <td style="padding:0.7rem 1rem;border-bottom:1px solid #f1f3f5;text-align:right;color:#2c3e50;font-weight:600;">${formatearMonedaCOP(it.total)}</td>
+                            </tr>`;
+                });
+                html += `
                         </tbody>
+                        <tfoot>
+                            <tr style="background:#fafafa;">
+                                <td style="padding:0.7rem 1rem;font-weight:700;color:#2c3e50;">Total lote</td>
+                                <td style="padding:0.7rem 1rem;text-align:center;font-weight:700;">${g.totalKg.toFixed(2)}</td>
+                                <td style="padding:0.7rem 1rem;text-align:center;font-weight:700;">${g.totalBultos.toFixed(2)}</td>
+                                <td></td>
+                                <td style="padding:0.7rem 1rem;text-align:right;font-weight:700;color:#2c3e50;">${formatearMonedaCOP(g.totalValor)}</td>
+                            </tr>
+                        </tfoot>
                     </table>
                 </div>`;
+            });
 
-            detalleLoteContenido.innerHTML = html;
+            detalleLoteContenido.innerHTML = html || '<p style="color:#6c757d;">Sin datos de lote.</p>';
             modalLote.classList.add('show');
             document.body.style.overflow = 'hidden';
         } catch (error) {
@@ -1476,48 +1512,47 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             // Generar HTML del ticket/factura
             const printContainer = document.createElement('div');
-            printContainer.style.fontFamily = 'Segoe UI, system-ui, sans-serif';
+            printContainer.style.fontFamily = 'Segoe UI, Arial, sans-serif';
             printContainer.style.fontSize = '11px';
-            printContainer.style.color = '#1a1a1a';
-            printContainer.style.padding = '16px';
+            printContainer.style.color = '#1f2937';
+            printContainer.style.padding = '24px';
             printContainer.style.width = '210mm';
             printContainer.style.background = '#fff';
-            printContainer.style.border = '1px solid #ddd';
+            printContainer.style.boxSizing = 'border-box';
 
             printContainer.innerHTML = `
-                <div style="text-align:center;margin-bottom:12px;border-bottom:3px solid #2c3e50;padding-bottom:12px;">
-                    <div style="font-size:20px;font-weight:800;letter-spacing:2px;">ðŸ” POLLERO</div>
-                    <div style="font-size:9px;color:#666;text-transform:uppercase;letter-spacing:1px;">Sistema de Inventario y Producción</div>
-                    <div style="font-size:9px;color:#666;">FACTURA DE VENTA</div>
-                </div>
-
-                <div style="display:flex;justify-content:space-between;margin:14px 0 10px 0;font-size:10px;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:2px solid #1f4e5f;padding-bottom:14px;margin-bottom:14px;">
                     <div>
-                        <div style="font-weight:700;">Fecha:</div>
-                        <div>${fechaFactura}</div>
+                        <div style="font-size:24px;font-weight:800;letter-spacing:1px;color:#1f4e5f;">POLLERO LA PROVINCIA</div>
+                        <div style="font-size:10px;color:#6b7280;margin-top:4px;">Sistema de inventario y facturación</div>
+                        <div style="font-size:10px;color:#6b7280;">Documento de venta</div>
                     </div>
-                    <div>
-                        <div style="font-weight:700;">Factura #:</div>
-                        <div>${factura.id}</div>
-                    </div>
-                    <div>
-                        <div style="font-weight:700;">Cliente:</div>
-                        <div>${escapeHtml(factura.cliente || '-')}</div>
-                    </div>
-                    <div>
-                        <div style="font-weight:700;">Proveedor:</div>
-                        <div>${escapeHtml(factura.proveedor || '-')}</div>
+                    <div style="text-align:right;">
+                        <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;">Factura</div>
+                        <div style="font-size:16px;font-weight:800;color:#111827;">N° ${factura.id}</div>
+                        <div style="font-size:10px;color:#6b7280;margin-top:6px;">${fechaFactura}</div>
                     </div>
                 </div>
 
-                <table style="width:100%;border-collapse:collapse;margin-top:8px;font-size:10px;">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
+                    <div style="border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;background:#fafafa;">
+                        <div style="font-size:9px;color:#6b7280;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">Cliente</div>
+                        <div style="font-size:12px;font-weight:700;color:#111827;">${escapeHtml(factura.cliente || '-')}</div>
+                    </div>
+                    <div style="border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;background:#fafafa;">
+                        <div style="font-size:9px;color:#6b7280;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">Estado</div>
+                        <div style="font-size:12px;font-weight:700;color:#166534;">Emitida</div>
+                    </div>
+                </div>
+
+                <table style="width:100%;border-collapse:collapse;font-size:10px;">
                     <thead>
-                        <tr style="background:#f4f6f8;">
-                            <th style="padding:6px 4px;text-align:left;border:1px solid #ccc;font-size:9px;color:#555;">Producto</th>
-                            <th style="padding:6px 4px;text-align:center;border:1px solid #ccc;font-size:9px;color:#555;">Peso (KG)</th>
-                            <th style="padding:6px 4px;text-align:center;border:1px solid #ccc;font-size:9px;color:#555;">Bultos</th>
-                            <th style="padding:6px 4px;text-align:right;border:1px solid #ccc;font-size:9px;color:#555;">Precio/KG</th>
-                            <th style="padding:6px 4px;text-align:right;border:1px solid #ccc;font-size:9px;color:#555;">Subtotal</th>
+                        <tr style="background:#1f4e5f;color:#fff;">
+                            <th style="padding:9px 8px;text-align:left;border:1px solid #1f4e5f;font-size:9px;text-transform:uppercase;letter-spacing:.04em;">Producto</th>
+                            <th style="padding:9px 8px;text-align:center;border:1px solid #1f4e5f;font-size:9px;text-transform:uppercase;letter-spacing:.04em;">Peso (KG)</th>
+                            <th style="padding:9px 8px;text-align:center;border:1px solid #1f4e5f;font-size:9px;text-transform:uppercase;letter-spacing:.04em;">Bultos</th>
+                            <th style="padding:9px 8px;text-align:right;border:1px solid #1f4e5f;font-size:9px;text-transform:uppercase;letter-spacing:.04em;">Precio/KG</th>
+                            <th style="padding:9px 8px;text-align:right;border:1px solid #1f4e5f;font-size:9px;text-transform:uppercase;letter-spacing:.04em;">Subtotal</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -1526,26 +1561,30 @@ document.addEventListener('DOMContentLoaded', async () => {
                             const bulto = parseFloat(bultosArr[i] || 0);
                             const precio = parseFloat(precios[i] || 0);
                             const subtotal = peso * precio;
-                            return `<tr>
-                                <td style="padding:5px 4px;border:1px solid #ccc;font-size:9px;">${escapeHtml(p)}</td>
-                                <td style="padding:5px 4px;text-align:center;border:1px solid #ccc;font-size:9px;">${peso.toFixed(2)}</td>
-                                <td style="padding:5px 4px;text-align:center;border:1px solid #ccc;font-size:9px;">${bulto.toFixed(2)}</td>
-                                <td style="padding:5px 4px;text-align:right;border:1px solid #ccc;font-size:9px;">${formatearMonedaCOP(precio)}</td>
-                                <td style="padding:5px 4px;text-align:right;border:1px solid #ccc;font-size:9px;font-weight:700;">${formatearMonedaCOP(subtotal)}</td>
+                            const bg = i % 2 === 0 ? '#ffffff' : '#f9fafb';
+                            return `<tr style="background:${bg};">
+                                <td style="padding:8px;border:1px solid #e5e7eb;color:#111827;">${escapeHtml(p)}</td>
+                                <td style="padding:8px;text-align:center;border:1px solid #e5e7eb;">${peso.toFixed(2)}</td>
+                                <td style="padding:8px;text-align:center;border:1px solid #e5e7eb;">${bulto.toFixed(2)}</td>
+                                <td style="padding:8px;text-align:right;border:1px solid #e5e7eb;">${formatearMonedaCOP(precio)}</td>
+                                <td style="padding:8px;text-align:right;border:1px solid #e5e7eb;font-weight:700;">${formatearMonedaCOP(subtotal)}</td>
                             </tr>`;
                         }).join('')}
                     </tbody>
                 </table>
 
-                <div style="margin-top:14px;display:flex;justify-content:flex-end;">
-                    <div style="text-align:right;">
-                        <div style="font-size:9px;color:#666;text-transform:uppercase;">Total factura</div>
-                        <div style="font-size:16px;font-weight:800;color:#2c3e50;">${formatearMonedaCOP(parseFloat(factura.total || 0))}</div>
+                <div style="margin-top:16px;display:flex;justify-content:flex-end;">
+                    <div style="min-width:240px;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;">
+                        <div style="display:flex;justify-content:space-between;padding:10px 12px;background:#f8fafc;border-bottom:1px solid #e5e7eb;">
+                            <span style="color:#6b7280;font-size:10px;text-transform:uppercase;">Total</span>
+                            <span style="font-size:16px;font-weight:800;color:#1f4e5f;">${formatearMonedaCOP(parseFloat(factura.total || 0))}</span>
+                        </div>
                     </div>
                 </div>
 
-                <div style="margin-top:20px;border-top:1px solid #ccc;padding-top:8px;font-size:8px;color:#888;text-align:center;">
-                    Gracias por su compra - Sistema Pollero
+                <div style="margin-top:28px;display:flex;justify-content:space-between;gap:24px;font-size:9px;color:#6b7280;">
+                    <div>Gracias por su compra.</div>
+                    <div style="text-align:right;">Generado por Sistema Pollero</div>
                 </div>
             `;
 
