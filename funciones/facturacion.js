@@ -35,6 +35,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     const listaClientes = document.getElementById('listaClientes');
     const listaFacturas = document.getElementById('listaFacturas');
     const selectPedido = document.getElementById('facturaPedido');
+    const btnToggleFacturas = document.getElementById('btnToggleFacturas');
+    const facturasContenido = document.getElementById('facturasContenido');
+    const iconoFacturas = document.getElementById('iconoFacturas');
+    const contadorFacturas = document.getElementById('contadorFacturas');
+    const btnDescargarFacturasExcel = document.getElementById('btnDescargarFacturasExcel');
 
     // Panel colapsable de clientes
     const btnToggleClientes = document.getElementById('btnToggleClientes');
@@ -67,6 +72,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     let inventarioDisponible = {}; // producto -> { peso, bultos, inventario_id }
     let inventarioKardexMap = {}; // producto -> { inventario_id, precio_venta }
     let pedidosCache = [];
+    let facturasCache = [];
+    let facturasAbierto = true;
     let pedidoSeleccionado = null; // { id, items: [{producto,peso,bultos}] }
     const PEDIDO_STORAGE_KEY = 'pedido_factura_en_progreso';
 
@@ -942,10 +949,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
             const { data, error } = await window.supabaseClient
                 .from('facturas')
-                .select('id, created_at, cliente, producto, precio, cantidad, bultos, fecha, proveedor, total')
+                .select('id, created_at, cliente, producto, precio, cantidad, bultos, fecha, proveedor, total, metodo_pago')
                 .order('created_at', { ascending: false });
 
             if (error) throw error;
+
+            facturasCache = data || [];
+            if (contadorFacturas) contadorFacturas.textContent = `${facturasCache.length} factura${facturasCache.length !== 1 ? 's' : ''}`;
+            if (facturasContenido) facturasContenido.style.display = facturasAbierto ? '' : 'none';
+            if (iconoFacturas) iconoFacturas.textContent = facturasAbierto ? '▾' : '▸';
 
             if (!data || data.length === 0) {
                 listaFacturas.innerHTML = `<p class="text-center" style="color:var(--text-secondary); padding:1rem;">No hay facturas registradas</p>`;
@@ -961,10 +973,11 @@ document.addEventListener('DOMContentLoaded', async () => {
                         <td>${fechaFactura}</td>
                         <td>${escapeHtml(f.cliente || '-')}</td>
                         <td style="text-align:right" class="text-mono text-primary">${formatearMonedaCOP(parseFloat(f.total || 0))}</td>
-                        <td style="text-align:center">
+                        <td style="text-align:center; white-space:nowrap;">
                             <button class="btn btn-secondary btn-sm" onclick="verLoteFactura('${f.id}')" title="Ver lote" style="margin-right:0.25rem;">Lote</button>
                             <button class="btn btn-secondary btn-sm" onclick="verFactura('${f.id}')" title="Ver detalles">Ver</button>
                             <button class="btn btn-primary btn-sm" onclick="descargarFacturaPDF('${f.id}')" title="Descargar PDF" style="margin-left:0.25rem;">⬇ PDF</button>
+                            <button class="btn btn-secondary btn-sm" onclick="descargarFacturaExcel('${f.id}')" title="Descargar Excel" style="margin-left:0.25rem;">📥 Excel</button>
                             <button class="btn btn-danger btn-sm" onclick="eliminarFactura('${f.id}')" style="margin-left:0.25rem;">Eliminar</button>
                         </td>
                     </tr>`;
@@ -976,6 +989,18 @@ document.addEventListener('DOMContentLoaded', async () => {
             console.error('Error cargando facturas:', error);
             mostrarError('Error al cargar facturas');
         }
+    }
+
+    if (btnDescargarFacturasExcel) {
+        btnDescargarFacturasExcel.addEventListener('click', descargarTodasFacturasExcel);
+    }
+
+    if (btnToggleFacturas && facturasContenido) {
+        btnToggleFacturas.addEventListener('click', () => {
+            facturasAbierto = !facturasAbierto;
+            facturasContenido.style.display = facturasAbierto ? '' : 'none';
+            if (iconoFacturas) iconoFacturas.textContent = facturasAbierto ? '▾' : '▸';
+        });
     }
 
     window.eliminarFactura = async function (id) {
@@ -1410,7 +1435,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             // Obtener factura completa con todos los datos
             const { data: factura, error } = await window.supabaseClient
                 .from('facturas')
-                .select('id, created_at, cliente, producto, precio, cantidad, bultos, fecha, proveedor, total')
+                .select('id, created_at, cliente, producto, precio, cantidad, bultos, fecha, proveedor, total, metodo_pago')
                 .eq('id', id)
                 .single();
 
@@ -1434,6 +1459,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }) 
                 : 'N/A';
 
+            const metodoPago = (factura.metodo_pago || '').toString().trim();
+            const metodoPagoHtml = metodoPago ? `
+                    <div style="background:#f8fafc;border:1px solid #e9ecef;border-radius:10px;padding:0.85rem;">
+                        <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:.04em;color:#6c757d;margin-bottom:0.35rem;">Método de pago</div>
+                        <div style="font-weight:600;color:#2c3e50;">${escapeHtml(metodoPago)}</div>
+                    </div>` : '';
+
             // Generar HTML del detalle
             let html = `
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.75rem;margin-bottom:1rem;">
@@ -1444,7 +1476,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <div style="background:#f8fafc;border:1px solid #e9ecef;border-radius:10px;padding:0.85rem;">
                         <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:.04em;color:#6c757d;margin-bottom:0.35rem;">Cliente</div>
                         <div style="font-weight:600;color:#2c3e50;">${escapeHtml(factura.cliente || '-')}</div>
-                    </div>
+                    </div>${metodoPagoHtml}
                 </div>
 
                 <div style="border:1px solid #e9ecef;border-radius:12px;overflow:hidden;">
@@ -1520,12 +1552,156 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     }
 
+    function obtenerItemsFactura(factura) {
+        const productos = parseJSONB(factura.producto);
+        const precios = parseJSONB(factura.precio);
+        const cantidades = parseJSONB(factura.cantidad);
+        const bultosArr = parseJSONB(factura.bultos);
+        const proveedores = parseJSONB(factura.proveedor);
+        const fechasLote = parseJSONB(factura.fecha);
+        const max = Math.max(productos.length, precios.length, cantidades.length, bultosArr.length, proveedores.length, fechasLote.length, 1);
+        const items = [];
+        for (let i = 0; i < max; i++) {
+            const peso = parseFloat(cantidades[i]?.valor ?? cantidades[i] ?? 0) || 0;
+            const bultos = parseFloat(bultosArr[i]?.valor ?? bultosArr[i] ?? 0) || 0;
+            const precio = parseFloat(precios[i]?.valor ?? precios[i] ?? 0) || 0;
+            const provRaw = proveedores[i];
+            const proveedor = (provRaw && typeof provRaw === 'object') ? (provRaw.nombre || provRaw.proveedor || Object.values(provRaw).join(' ')) : (provRaw ?? '-');
+            const fechaRaw = fechasLote[i];
+            const fechaLote = (fechaRaw && typeof fechaRaw === 'object') ? (fechaRaw.fecha || Object.values(fechaRaw).join(' ')) : (fechaRaw ?? '-');
+            items.push({
+                producto: productos[i] ?? '-',
+                lote: proveedor || '-',
+                fechaLote: fechaLote || '-',
+                peso,
+                bultos,
+                precio,
+                subtotal: peso * precio
+            });
+        }
+        return items;
+    }
+
+    function construirSeccionFacturaExcel(factura) {
+        const fechaFactura = factura.created_at ? new Date(factura.created_at).toLocaleDateString('es-CO') : '-';
+        const metodoPago = (factura.metodo_pago || '').toString().trim();
+        const total = parseFloat(factura.total || 0);
+        const items = obtenerItemsFactura(factura);
+        const filas = items.map(it => `<tr>
+            <td style="border:1px solid #999;padding:6px;">${escapeHtml(String(it.producto ?? '-'))}</td>
+            <td style="border:1px solid #999;padding:6px;">${escapeHtml(String(it.lote ?? '-'))}</td>
+            <td style="border:1px solid #999;padding:6px;text-align:center;">${escapeHtml(String(it.fechaLote ?? '-'))}</td>
+            <td style="border:1px solid #999;padding:6px;text-align:right;mso-number-format:'0.00';">${it.peso.toFixed(2)}</td>
+            <td style="border:1px solid #999;padding:6px;text-align:right;mso-number-format:'0.00';">${it.bultos.toFixed(2)}</td>
+            <td style="border:1px solid #999;padding:6px;text-align:right;mso-number-format:'0.00';">${it.precio.toFixed(2)}</td>
+            <td style="border:1px solid #999;padding:6px;text-align:right;mso-number-format:'0.00';">${it.subtotal.toFixed(2)}</td>
+        </tr>`).join('');
+
+        const totalKg = items.reduce((s, it) => s + it.peso, 0);
+        const totalBultos = items.reduce((s, it) => s + it.bultos, 0);
+
+        return `
+        <div style="margin-bottom:18px;">
+            <table border="0" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;margin-bottom:6px;">
+                <tr><td colspan="4" style="font-size:14px;font-weight:bold;color:#1f5f2a;padding:4px 0;">Factura #${escapeHtml(String(factura.id ?? '-'))}</td></tr>
+                <tr>
+                    <td style="font-weight:bold;padding:2px 8px 2px 0;">Fecha factura:</td><td style="padding:2px 16px 2px 0;">${escapeHtml(fechaFactura)}</td>
+                    <td style="font-weight:bold;padding:2px 8px 2px 0;">Cliente:</td><td style="padding:2px 0;">${escapeHtml(factura.cliente || '-')}</td>
+                </tr>
+                <tr>
+                    <td style="font-weight:bold;padding:2px 8px 2px 0;">Método de pago:</td><td style="padding:2px 16px 2px 0;">${metodoPago ? escapeHtml(metodoPago) : '-'}</td>
+                    <td style="font-weight:bold;padding:2px 8px 2px 0;">Total factura:</td><td style="padding:2px 0;font-weight:bold;">${total.toFixed(2)}</td>
+                </tr>
+            </table>
+            <table border="1" cellspacing="0" cellpadding="6" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;width:100%;">
+                <thead>
+                    <tr>
+                        <th style="background:#D9E2F3;font-weight:bold;border:1px solid #999;padding:6px;text-align:left;">Producto</th>
+                        <th style="background:#D9E2F3;font-weight:bold;border:1px solid #999;padding:6px;text-align:left;">Lote (Proveedor)</th>
+                        <th style="background:#D9E2F3;font-weight:bold;border:1px solid #999;padding:6px;text-align:center;">Fecha lote</th>
+                        <th style="background:#D9E2F3;font-weight:bold;border:1px solid #999;padding:6px;text-align:right;">Kg vendidos</th>
+                        <th style="background:#D9E2F3;font-weight:bold;border:1px solid #999;padding:6px;text-align:right;">Bultos</th>
+                        <th style="background:#D9E2F3;font-weight:bold;border:1px solid #999;padding:6px;text-align:right;">Precio por kg</th>
+                        <th style="background:#D9E2F3;font-weight:bold;border:1px solid #999;padding:6px;text-align:right;">Subtotal</th>
+                    </tr>
+                </thead>
+                <tbody>${filas}</tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="3" style="border:1px solid #999;padding:6px;font-weight:bold;background:#F2F2F2;">Totales</td>
+                        <td style="border:1px solid #999;padding:6px;text-align:right;font-weight:bold;background:#F2F2F2;mso-number-format:'0.00';">${totalKg.toFixed(2)}</td>
+                        <td style="border:1px solid #999;padding:6px;text-align:right;font-weight:bold;background:#F2F2F2;mso-number-format:'0.00';">${totalBultos.toFixed(2)}</td>
+                        <td style="border:1px solid #999;padding:6px;background:#F2F2F2;"></td>
+                        <td style="border:1px solid #999;padding:6px;text-align:right;font-weight:bold;background:#F2F2F2;mso-number-format:'0.00';">${total.toFixed(2)}</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>`;
+    }
+
+    function descargarExcelFacturas(nombreArchivo, titulo, facturas) {
+        const secciones = facturas.map(f => construirSeccionFacturaExcel(f)).join('<hr style="border:0;border-top:2px solid #999;margin:18px 0;">');
+        const contenido = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="UTF-8">
+<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>${escapeHtml(titulo).slice(0, 31)}</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
+</head>
+<body style="font-family:Arial,sans-serif;">
+<h2 style="font-family:Arial,sans-serif;color:#2c3e50;">${escapeHtml(titulo)}</h2>
+${secciones}
+</body>
+</html>`;
+        const blob = new Blob(['\uFEFF' + contenido], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nombreArchivo;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
+    window.descargarFacturaExcel = async function(id) {
+        try {
+            let factura = facturasCache.find(f => String(f.id) === String(id));
+            if (!factura) {
+                const { data, error } = await window.supabaseClient
+                    .from('facturas')
+                    .select('id, created_at, cliente, producto, precio, cantidad, bultos, fecha, proveedor, total, metodo_pago')
+                    .eq('id', id)
+                    .single();
+                if (error) throw error;
+                factura = data;
+            }
+            if (!factura) { mostrarError('Factura no encontrada'); return; }
+
+            const nombre = `factura_${factura.id}_${(factura.cliente || 'cliente').replace(/[^a-zA-Z0-9_-]/g, '_')}.xls`;
+            descargarExcelFacturas(nombre, `Factura #${factura.id}`, [factura]);
+            mostrarExito('Factura descargada en Excel');
+        } catch (error) {
+            console.error('Error descargando Excel de factura:', error);
+            mostrarError('Error al descargar Excel de la factura');
+        }
+    };
+
+    function descargarTodasFacturasExcel() {
+        if (!facturasCache || facturasCache.length === 0) {
+            mostrarError('No hay facturas para descargar');
+            return;
+        }
+        const hoy = new Date().toISOString().split('T')[0];
+        descargarExcelFacturas(`historial_facturas_${hoy}.xls`, 'Historial de facturas', facturasCache);
+        mostrarExito('Historial de facturas descargado en Excel');
+    }
+
     // Descargar factura en PDF
     window.descargarFacturaPDF = async function(id) {
         try {
             const { data: factura, error } = await window.supabaseClient
                 .from('facturas')
-                .select('id, created_at, cliente, producto, precio, cantidad, bultos, fecha, proveedor, total')
+                .select('id, created_at, cliente, producto, precio, cantidad, bultos, fecha, proveedor, total, metodo_pago')
                 .eq('id', id)
                 .single();
 
@@ -1545,6 +1721,13 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             const logoUrl = new URL('imagenes/logo_provincia.png', window.location.href).href;
             const totalFactura = parseFloat(factura.total || 0);
+
+            const metodoPago = (factura.metodo_pago || '').toString().trim();
+            const metodoPagoHtml = metodoPago ? `
+                    <div style="border:1px solid #d8c38a;padding:3px 6px;background:#fffaf0;min-width:0;">
+                        <div style="font-size:12.5px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;">Método de pago</div>
+                        <div style="font-size:15px;font-weight:700;color:#1f2d3d;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(metodoPago)}</div>
+                    </div>` : '';
 
             // Generar HTML del ticket/factura (140 x 179 mm, ajustado)
             const printContainer = document.createElement('div');
@@ -1575,7 +1758,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     </div>
                 </div>
 
-                <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:5px;margin-bottom:5px;">
+                <div style="display:grid;grid-template-columns:1.4fr 1fr${metodoPagoHtml ? ' 1fr' : ''};gap:5px;margin-bottom:5px;">
                     <div style="border:1px solid #d8c38a;border-left:4px solid #b8892e;padding:3px 6px;background:#fffaf0;min-width:0;">
                         <div style="font-size:12.5px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;">Cliente</div>
                         <div style="font-size:15px;font-weight:700;color:#1f2d3d;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(factura.cliente || '-')}</div>
@@ -1583,7 +1766,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     <div style="border:1px solid #d8c38a;padding:3px 6px;background:#fffaf0;min-width:0;">
                         <div style="font-size:12.5px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;">Fecha</div>
                         <div style="font-size:15px;font-weight:700;color:#1f2d3d;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${fechaFactura}</div>
-                    </div>
+                    </div>${metodoPagoHtml}
                 </div>
 
                 <div style="flex:1 1 auto;min-height:0;overflow:hidden;">
