@@ -13,6 +13,7 @@ window.registrarFactura = async function (factura) {
                 cantidad: factura.cantidad,
                 bultos: factura.bultos,
                 total: factura.total,
+                metodo_pago: factura.metodo_pago || null,
                 id_pedido: factura.id_pedido || null
             }])
             .select();

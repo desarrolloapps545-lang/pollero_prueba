@@ -29,6 +29,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const tbodyItems = document.getElementById('tbodyItems');
     const inputCliente = document.getElementById('inputCliente');
     const btnGuardarCliente = document.getElementById('btnGuardarCliente');
+    const selectMetodoPago = document.getElementById('facturaMetodoPago');
     const selectCliente = document.getElementById('facturaCliente');
     const spanTotal = document.getElementById('facturaTotal');
     const listaClientes = document.getElementById('listaClientes');
@@ -95,8 +96,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         // feedback visual simple
         const el = document.getElementById('pedidoEstadoFactura');
         if (el) {
-            const completos = pedidoSeleccionado.items.filter(i => i.completo).length;
-            el.textContent = `Pedido: ${completos}/${pedidoSeleccionado.items.length} productos completos`;
+            const nombreProd = (pi) => {
+                const v = pi?.producto;
+                if (v && typeof v === 'object') return String(v.nombre ?? v.producto ?? Object.values(v)[0] ?? '');
+                return String(v ?? '');
+            };
+            const completos = pedidoSeleccionado.items.filter(i => i.completo).map(nombreProd).filter(Boolean);
+            const pendientes = pedidoSeleccionado.items.filter(i => !i.completo).map(nombreProd).filter(Boolean);
+            const partes = [];
+            if (completos.length) partes.push(`Completos: ${completos.join(', ')}`);
+            if (pendientes.length) partes.push(`Pendientes: ${pendientes.join(', ')}`);
+            el.textContent = partes.length ? `Pedido · ${partes.join(' | ')}` : '';
             el.style.display = pedidoSeleccionado.items.length ? 'block' : 'none';
         }
     }
@@ -278,10 +288,10 @@ document.addEventListener('DOMContentLoaded', async () => {
                         val.forEach((v, i) => {
                             if (v && typeof v === 'object') {
                                 const k = v.nombre || v.producto || Object.keys(v)[0] || String(i);
-                                const num = parseFloat(v.valor ?? v.peso ?? v.bultos ?? v.precio ?? Object.values(v).find(x => typeof x === 'number') ?? 0) || 0;
+                                const num = parseFloat(v.valor ?? v.peso ?? v.bultos ?? v.precio ?? v.cantidad ?? Object.values(v).find(x => typeof x === 'number') ?? 0) || 0;
                                 out[k] = num;
                             } else {
-                                out[String(i)] = parseFloat(v) || 0;
+                                out[String(i)] = v;
                             }
                         });
                         return out;
@@ -298,23 +308,18 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const claves = Object.keys(productosMap);
                 let filas = [];
                 if (claves.length > 0) {
-                    const valoresSonNombres = claves.every(k => typeof productosMap[k] === 'string' || isNaN(parseFloat(productosMap[k])));
-                    if (valoresSonNombres) {
-                        claves.forEach((k, idx) => {
-                            const nombreProd = String(productosMap[k] ?? k);
-                            const peso = parseFloat(pesosMap[k] ?? Object.values(pesosMap)[idx] ?? 0) || 0;
-                            const bultos = parseFloat(bultosMap[k] ?? Object.values(bultosMap)[idx] ?? 0) || 0;
-                            const precio = parseFloat(preciosMap[k] ?? Object.values(preciosMap)[idx] ?? 0) || 0;
-                            filas.push({ producto: nombreProd, peso, bultos, precio });
-                        });
-                    } else {
-                        claves.forEach((k, idx) => {
-                            const peso = parseFloat(pesosMap[k] ?? Object.values(pesosMap)[idx] ?? 0) || 0;
-                            const bultos = parseFloat(bultosMap[k] ?? Object.values(bultosMap)[idx] ?? 0) || 0;
-                            const precio = parseFloat(preciosMap[k] ?? Object.values(preciosMap)[idx] ?? 0) || 0;
-                            filas.push({ producto: k, peso, bultos, precio });
-                        });
-                    }
+                    claves.forEach((k, idx) => {
+                        const raw = productosMap[k];
+                        const nombreProd = (typeof raw === 'string' && raw.trim() && isNaN(Number(raw)))
+                            ? raw.trim()
+                            : (typeof raw === 'object' && raw !== null
+                                ? String(raw.nombre || raw.producto || k)
+                                : (!isNaN(Number(k)) && String(k).trim() !== '' && typeof raw === 'string' ? raw : String(k)));
+                        const peso = parseFloat(pesosMap[k] ?? Object.values(pesosMap)[idx] ?? 0) || 0;
+                        const bultos = parseFloat(bultosMap[k] ?? Object.values(bultosMap)[idx] ?? 0) || 0;
+                        const precio = parseFloat(preciosMap[k] ?? Object.values(preciosMap)[idx] ?? 0) || 0;
+                        filas.push({ producto: nombreProd, peso, bultos, precio });
+                    });
                 } else {
                     const pesoVal = jsonbSuma(p.peso);
                     const bultosVal = jsonbSuma(p.bultos);
@@ -350,7 +355,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     html += `<tr>
                         <td>${escapeHtml(fItem.producto)}</td>
                         <td class="text-center">${(parseFloat(fItem.peso) || 0).toFixed(2)}</td>
-                        <td class="text-center">${(parseFloat(fItem.bultos) || 0).toFixed(2)}</td>
+                        <td class="text-center">${(parseFloat(fItem.bultos) || 0).toFixed(0)}</td>
                         <td class="text-center">${formatearMonedaCOP(parseFloat(fItem.precio) || 0)}</td>
                         <td style="text-align:right" class="text-mono text-primary">${formatearMonedaCOP(subtotal)}</td>
                     </tr>`;
@@ -422,18 +427,44 @@ document.addEventListener('DOMContentLoaded', async () => {
                 selectCliente.value = clienteNom;
             }
 
-            // Construir items del pedido
-            const prods = jsonbNumeros(p.producto ?? []);
-            const pesos = jsonbNumeros(p.peso ?? []);
-            const bultosArr = jsonbNumeros(p.bultos ?? []);
-            const itemsPedido = prods.map((prod, i) => {
-                const nombre = (prod && typeof prod === 'object') ? (prod.nombre || prod.producto || Object.values(prod).join(' ')) : String(prod ?? '');
-                const peso = parseFloat((pesos[i] && typeof pesos[i] === 'object') ? (pesos[i].valor ?? pesos[i].peso ?? 0) : (pesos[i] ?? 0)) || 0;
-                const bultos = parseFloat((bultosArr[i] && typeof bultosArr[i] === 'object') ? (bultosArr[i].valor ?? bultosArr[i].bultos ?? 0) : (bultosArr[i] ?? 0)) || 0;
-                return { producto: nombre, peso, bultos };
-            }).filter(it => it.producto);
+            // Construir items del pedido (misma normalización que la tabla)
+            const toMapPedido = (val) => {
+                if (val == null) return {};
+                if (typeof val === 'string') { try { val = JSON.parse(val); } catch { return {}; } }
+                if (Array.isArray(val)) {
+                    const out = {};
+                    val.forEach((v, i) => {
+                        if (v && typeof v === 'object') {
+                            const k = v.nombre || v.producto || Object.keys(v)[0] || String(i);
+                            const num = parseFloat(v.valor ?? v.peso ?? v.bultos ?? v.precio ?? v.cantidad ?? Object.values(v).find(x => typeof x === 'number') ?? 0) || 0;
+                            out[k] = num;
+                        } else { out[String(i)] = v; }
+                    });
+                    return out;
+                }
+                if (typeof val === 'object') return val;
+                return {};
+            };
+            const productosMap = toMapPedido(p.producto);
+            const pesosMap = toMapPedido(p.peso);
+            const bultosMap = toMapPedido(p.bultos);
+            const claves = Object.keys(productosMap);
+            const itemsPedido = [];
+            if (claves.length > 0) {
+                claves.forEach((k, idx) => {
+                    const raw = productosMap[k];
+                    const nombre = (typeof raw === 'string' && raw.trim() && isNaN(Number(raw)))
+                        ? raw.trim()
+                        : (typeof raw === 'object' && raw !== null
+                            ? String(raw.nombre || raw.producto || k)
+                            : (!isNaN(Number(k)) && String(k).trim() !== '' && typeof raw === 'string' ? raw : String(k)));
+                    const peso = parseFloat(pesosMap[k] ?? Object.values(pesosMap)[idx] ?? 0) || 0;
+                    const bultos = parseFloat(bultosMap[k] ?? Object.values(bultosMap)[idx] ?? 0) || 0;
+                    itemsPedido.push({ producto: nombre, peso, bultos });
+                });
+            }
 
-            pedidoSeleccionado = { id: p.id, items: itemsPedido, idx: 0 };
+            pedidoSeleccionado = { id: p.id, items: itemsPedido.filter(it => it.producto && it.producto !== 'undefined'), idx: 0 };
             guardarPedidoEnNavegador();
             // Rellenar primer producto en el form
             rellenarFormDesdePedido();
@@ -1034,8 +1065,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     formFactura.addEventListener('submit', async (e) => {
         e.preventDefault();
         const cliente = selectCliente.value;
+        const metodoPago = selectMetodoPago ? selectMetodoPago.value : '';
 
         if (!cliente) { mostrarError('Seleccione un cliente'); return; }
+        if (!metodoPago) { mostrarError('Seleccione un método de pago'); return; }
         if (items.length === 0) { mostrarError('Agregue al menos un item'); return; }
 
         // Construir arrays JSONB para guardar (uno por item, con su propio proveedor y fecha)
@@ -1059,6 +1092,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 cantidad: cantidadArr,
                 bultos: bultosArr,
                 total,
+                metodo_pago: metodoPago,
                 id_pedido: (pedidoSeleccionado && pedidoSeleccionado.id) ? pedidoSeleccionado.id : null
             });
             if (error) throw error;
@@ -1504,108 +1538,120 @@ document.addEventListener('DOMContentLoaded', async () => {
             const bultosArr = parseJSONB(factura.bultos);
 
             const fechaFactura = factura.created_at
-                ? new Date(factura.created_at).toLocaleString('es-CO', {
-                    year: 'numeric', month: 'long', day: 'numeric',
-                    hour: '2-digit', minute: '2-digit'
+                ? new Date(factura.created_at).toLocaleDateString('es-CO', {
+                    year: 'numeric', month: '2-digit', day: '2-digit'
                 })
                 : 'N/A';
 
-            // Generar HTML del ticket/factura
+            const logoUrl = new URL('imagenes/logo_provincia.png', window.location.href).href;
+            const totalFactura = parseFloat(factura.total || 0);
+
+            // Generar HTML del ticket/factura (140 x 179 mm, ajustado)
             const printContainer = document.createElement('div');
-            printContainer.style.fontFamily = 'Segoe UI, Arial, sans-serif';
-            printContainer.style.fontSize = '11px';
-            printContainer.style.color = '#1f2937';
-            printContainer.style.padding = '24px';
-            printContainer.style.width = '210mm';
-            printContainer.style.background = '#fff';
+            printContainer.style.fontFamily = "Arial, Helvetica, sans-serif";
+            printContainer.style.fontSize = '14.5px';
+            printContainer.style.color = '#1f2d3d';
+            printContainer.style.padding = '3mm 4mm';
+            printContainer.style.width = '140mm';    // ancho solicitado
+            printContainer.style.height = '179mm';   // altura reducida
+            printContainer.style.background = '#fff3d7';
             printContainer.style.boxSizing = 'border-box';
+            printContainer.style.position = 'relative';
+            printContainer.style.display = 'flex';
+            printContainer.style.flexDirection = 'column';
+            printContainer.style.overflow = 'hidden';
 
             printContainer.innerHTML = `
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;border-bottom:2px solid #1f4e5f;padding-bottom:14px;margin-bottom:14px;">
-                    <div>
-                        <div style="font-size:24px;font-weight:800;letter-spacing:1px;color:#1f4e5f;">POLLERO LA PROVINCIA</div>
-                        <div style="font-size:10px;color:#6b7280;margin-top:4px;">Sistema de inventario y facturación</div>
-                        <div style="font-size:10px;color:#6b7280;">Documento de venta</div>
+                <div style="display:flex;align-items:center;gap:6px;border-bottom:2px solid #b8892e;padding-bottom:2px;margin-bottom:4px;">
+                    <img src="${logoUrl}" alt="Logo" style="width:135px;height:135px;object-fit:contain;flex:0 0 auto;" crossorigin="anonymous">
+                    <div style="flex:1;min-width:0;">
+                        <div style="font-size:21px;font-weight:800;color:#1f5f2a;letter-spacing:0.2px;line-height:1.1;">Pollos La Provincia</div>
                     </div>
-                    <div style="text-align:right;">
-                        <div style="font-size:11px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;">Factura</div>
-                        <div style="font-size:16px;font-weight:800;color:#111827;">N° ${factura.id}</div>
-                        <div style="font-size:10px;color:#6b7280;margin-top:6px;">${fechaFactura}</div>
-                    </div>
-                </div>
-
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
-                    <div style="border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;background:#fafafa;">
-                        <div style="font-size:9px;color:#6b7280;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">Cliente</div>
-                        <div style="font-size:12px;font-weight:700;color:#111827;">${escapeHtml(factura.cliente || '-')}</div>
-                    </div>
-                    <div style="border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;background:#fafafa;">
-                        <div style="font-size:9px;color:#6b7280;text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px;">Estado</div>
-                        <div style="font-size:12px;font-weight:700;color:#166534;">Emitida</div>
-                    </div>
-                </div>
-
-                <table style="width:100%;border-collapse:collapse;font-size:10px;">
-                    <thead>
-                        <tr style="background:#1f4e5f;color:#fff;">
-                            <th style="padding:9px 8px;text-align:left;border:1px solid #1f4e5f;font-size:9px;text-transform:uppercase;letter-spacing:.04em;">Producto</th>
-                            <th style="padding:9px 8px;text-align:center;border:1px solid #1f4e5f;font-size:9px;text-transform:uppercase;letter-spacing:.04em;">Peso (KG)</th>
-                            <th style="padding:9px 8px;text-align:center;border:1px solid #1f4e5f;font-size:9px;text-transform:uppercase;letter-spacing:.04em;">Bultos</th>
-                            <th style="padding:9px 8px;text-align:right;border:1px solid #1f4e5f;font-size:9px;text-transform:uppercase;letter-spacing:.04em;">Precio/KG</th>
-                            <th style="padding:9px 8px;text-align:right;border:1px solid #1f4e5f;font-size:9px;text-transform:uppercase;letter-spacing:.04em;">Subtotal</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        ${productos.map((p, i) => {
-                            const peso = parseFloat(cantidades[i] || 0);
-                            const bulto = parseFloat(bultosArr[i] || 0);
-                            const precio = parseFloat(precios[i] || 0);
-                            const subtotal = peso * precio;
-                            const bg = i % 2 === 0 ? '#ffffff' : '#f9fafb';
-                            return `<tr style="background:${bg};">
-                                <td style="padding:8px;border:1px solid #e5e7eb;color:#111827;">${escapeHtml(p)}</td>
-                                <td style="padding:8px;text-align:center;border:1px solid #e5e7eb;">${peso.toFixed(2)}</td>
-                                <td style="padding:8px;text-align:center;border:1px solid #e5e7eb;">${bulto.toFixed(2)}</td>
-                                <td style="padding:8px;text-align:right;border:1px solid #e5e7eb;">${formatearMonedaCOP(precio)}</td>
-                                <td style="padding:8px;text-align:right;border:1px solid #e5e7eb;font-weight:700;">${formatearMonedaCOP(subtotal)}</td>
-                            </tr>`;
-                        }).join('')}
-                    </tbody>
-                </table>
-
-                <div style="margin-top:16px;display:flex;justify-content:flex-end;">
-                    <div style="min-width:240px;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;">
-                        <div style="display:flex;justify-content:space-between;padding:10px 12px;background:#f8fafc;border-bottom:1px solid #e5e7eb;">
-                            <span style="color:#6b7280;font-size:10px;text-transform:uppercase;">Total</span>
-                            <span style="font-size:16px;font-weight:800;color:#1f4e5f;">${formatearMonedaCOP(parseFloat(factura.total || 0))}</span>
+                    <div style="text-align:right;flex:0 0 auto;">
+                        <div style="background:#1f5f2a;color:#fff;padding:2px 6px;border-radius:3px;">
+                            <div style="font-size:12.5px;letter-spacing:.06em;text-transform:uppercase;opacity:.9;">Factura de venta</div>
+                            <div style="font-size:19px;font-weight:800;line-height:1.1;">N° ${factura.id}</div>
                         </div>
                     </div>
                 </div>
 
-                <div style="margin-top:28px;display:flex;justify-content:space-between;gap:24px;font-size:9px;color:#6b7280;">
-                    <div>Gracias por su compra.</div>
-                    <div style="text-align:right;">Generado por Sistema Pollero</div>
+                <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:5px;margin-bottom:5px;">
+                    <div style="border:1px solid #d8c38a;border-left:4px solid #b8892e;padding:3px 6px;background:#fffaf0;min-width:0;">
+                        <div style="font-size:12.5px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;">Cliente</div>
+                        <div style="font-size:15px;font-weight:700;color:#1f2d3d;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(factura.cliente || '-')}</div>
+                    </div>
+                    <div style="border:1px solid #d8c38a;padding:3px 6px;background:#fffaf0;min-width:0;">
+                        <div style="font-size:12.5px;color:#6b7280;text-transform:uppercase;letter-spacing:.04em;">Fecha</div>
+                        <div style="font-size:15px;font-weight:700;color:#1f2d3d;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${fechaFactura}</div>
+                    </div>
+                </div>
+
+                <div style="flex:1 1 auto;min-height:0;overflow:hidden;">
+                    <table style="width:100%;border-collapse:collapse;font-size:14px;table-layout:fixed;">
+                        <thead>
+                            <tr style="background:#1f5f2a;color:#fff;">
+                                <th style="padding:3px 4px;text-align:left;border:1px solid #1f5f2a;font-size:13px;text-transform:uppercase;">Producto</th>
+                                <th style="padding:3px 4px;text-align:center;border:1px solid #1f5f2a;font-size:13px;text-transform:uppercase;width:14%;">Kg</th>
+                                <th style="padding:3px 4px;text-align:center;border:1px solid #1f5f2a;font-size:13px;text-transform:uppercase;width:12%;">Bultos</th>
+                                <th style="padding:3px 4px;text-align:right;border:1px solid #1f5f2a;font-size:13px;text-transform:uppercase;width:20%;">Precio/kg</th>
+                                <th style="padding:3px 4px;text-align:right;border:1px solid #1f5f2a;font-size:13px;text-transform:uppercase;width:20%;">Subtotal</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${productos.map((p, i) => {
+                                const peso = parseFloat(cantidades[i] || 0);
+                                const bulto = parseFloat(bultosArr[i] || 0);
+                                const precio = parseFloat(precios[i] || 0);
+                                const subtotal = peso * precio;
+                                const bg = i % 2 === 0 ? '#ffffff' : '#fbf7ea';
+                                return `<tr style="background:${bg};">
+                                    <td style="padding:3px 4px;border:1px solid #d8c38a;color:#1f2d3d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p)}</td>
+                                    <td style="padding:2px 4px;text-align:center;border:1px solid #d8c38a;">${peso.toFixed(2)}</td>
+                                    <td style="padding:2px 4px;text-align:center;border:1px solid #d8c38a;">${Number.isFinite(bulto) ? bulto.toFixed(2) : '0.00'}</td>
+                                    <td style="padding:2px 4px;text-align:right;border:1px solid #d8c38a;white-space:nowrap;">${formatearMonedaCOP(precio)}</td>
+                                    <td style="padding:2px 4px;text-align:right;border:1px solid #d8c38a;font-weight:700;white-space:nowrap;">${formatearMonedaCOP(subtotal)}</td>
+                                </tr>`;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+
+                <div style="margin-top:auto;padding-top:3px;border-top:1px solid #d8c38a;">
+                    <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:8px;">
+                        <div style="font-size:13px;color:#5b6670;line-height:1.2;">
+                            <span style="font-weight:700;color:#1f5f2a;">Gracias por su compra</span><br>Pollos La Provincia
+                        </div>
+                        <div style="min-width:170px;max-width:55%;border:1px solid #d8c38a;background:#fffaf0;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;padding:4px 8px;gap:8px;">
+                                <span style="font-weight:800;color:#1f5f2a;text-transform:uppercase;font-size:13.5px;white-space:nowrap;">Total factura</span>
+                                <span style="font-size:19px;font-weight:800;color:#1f5f2a;white-space:nowrap;">${formatearMonedaCOP(totalFactura)}</span>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             `;
 
-            document.body.appendChild(printContainer);
+            // Renderizar y generar PDF (140 x 179 mm)
+            const wrapper = document.createElement('div');
+            wrapper.style.position = 'fixed';
+            wrapper.style.left = '-9999px';
+            wrapper.style.top = '0';
+            wrapper.style.width = '140mm';
+            wrapper.style.height = '179mm';
+            wrapper.style.background = '#fff3d7';
+            wrapper.style.zIndex = '-1';
+            wrapper.appendChild(printContainer);
+            document.body.appendChild(wrapper);
+
+            const canvas = await html2canvas(printContainer, { scale: 2, useCORS: true, backgroundColor: '#fff3d7' });
+            const imgData = canvas.toDataURL('image/png');
 
             const jsPDF = window.jspdf.jsPDF || window.jspdf;
-            const canvas = await html2canvas(printContainer, { scale: 2, logging: false, useCORS: true });
-            const imgData = canvas.toDataURL('image/png');
-            const imgWidth = canvas.width;
-            const imgHeight = canvas.height;
-            const pdf = new jsPDF({
-                orientation: 'p',
-                unit: 'mm',
-                format: 'a4'
-            });
-            const pdfWidth = pdf.internal.pageSize.getWidth();
-            const pdfHeight = (imgHeight * pdfWidth) / imgWidth;
-            pdf.addImage(imgData, 'PNG', 0, 0, pdfWidth, pdfHeight);
-            pdf.save(`Factura_${factura.id}.pdf`);
+            const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: [140, 179] });
+            pdf.addImage(imgData, 'PNG', 0, 0, 140, 179, undefined, 'FAST');
+            pdf.save(`Factura_${factura.id}_${(factura.cliente || 'cliente').replace(/[^a-zA-Z0-9_-]/g,'_')}.pdf`);
 
-            document.body.removeChild(printContainer);
+            document.body.removeChild(wrapper);
             mostrarExito('Factura descargada en PDF');
         } catch (error) {
             console.error('Error descargando PDF:', error);
