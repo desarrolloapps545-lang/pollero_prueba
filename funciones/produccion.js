@@ -40,6 +40,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     const btnCerrarHistorial = document.getElementById('cerrarModalHistorialProduccion');
     const btnCerrarHistorialBtn = document.getElementById('btnCerrarHistorial');
     const filtroTipoHistorial = document.getElementById('filtroTipoHistorial');
+    const filtroProveedorHistorial = document.getElementById('filtroProveedorHistorial');
+    const filtroFechaHistorial = document.getElementById('filtroFechaHistorial');
+    const btnLimpiarFiltrosHistorial = document.getElementById('btnLimpiarFiltrosHistorial');
     const tbodyHistorialProduccion = document.getElementById('tbodyHistorialProduccion');
 
     if (!form) return;
@@ -1160,9 +1163,35 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     // ===== HISTORIAL PRODUCCIÓN =====
+    async function cargarProveedoresHistorial() {
+        if (!filtroProveedorHistorial) return;
+        const valorActual = filtroProveedorHistorial.value;
+        try {
+            const { data, error } = await window.supabaseClient
+                .from('proveedores')
+                .select('proveedor')
+                .order('proveedor', { ascending: true });
+            if (error) throw error;
+            filtroProveedorHistorial.innerHTML = '<option value="">Todos los proveedores</option>';
+            (data || []).forEach(p => {
+                const nombre = (p.proveedor || '').toString().trim();
+                if (!nombre) return;
+                const opt = document.createElement('option');
+                opt.value = nombre;
+                opt.textContent = nombre;
+                filtroProveedorHistorial.appendChild(opt);
+            });
+            if (valorActual) filtroProveedorHistorial.value = valorActual;
+        } catch (err) {
+            console.error('Error cargando proveedores historial:', err);
+        }
+    }
+
     window.cargarHistorialProduccion = async function cargarHistorialProduccion() {
         try {
             const tipo = filtroTipoHistorial ? filtroTipoHistorial.value : 'todos';
+            const proveedor = filtroProveedorHistorial ? filtroProveedorHistorial.value : '';
+            const fecha = filtroFechaHistorial ? filtroFechaHistorial.value : '';
             let query = window.supabaseClient
                 .from('produccion')
                 .select('id, fecha_produccion, tipo, proveedor, totales_produccion, producto, peso, cantidad, bultos, marinado, pollos')
@@ -1170,6 +1199,12 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             if (tipo === 'entrada' || tipo === 'salida') {
                 query = query.eq('tipo', tipo);
+            }
+            if (proveedor) {
+                query = query.eq('proveedor', proveedor);
+            }
+            if (fecha) {
+                query = query.eq('fecha_produccion', fecha);
             }
 
             const { data, error } = await query;
@@ -1239,7 +1274,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                                 </thead>
                                 <tbody>${detalleRows}</tbody>
                             </table>
-                            ${r.tipo === 'entrada' && pollos.precioUnitario ? `<div style="margin-top:0.75rem;font-size:0.85rem;"><strong>Compra pollos:</strong> Precio/KG ${formatearMonedaCOP(parseFloat(pollos.precioUnitario) || 0)} | Total ${formatearMonedaCOP(parseFloat(pollos.total) || 0)}</div>` : ''}
+                            ${r.tipo === 'entrada' && (pollos.precioUnitario || pollos.pesoTotal || pollos.pesototal || pollos.peso_total) ? `<div style="margin-top:0.75rem;font-size:0.85rem;"><strong>Compra pollos:</strong> Peso total: ${(parseFloat(pollos.pesoTotal ?? pollos.pesototal ?? pollos.peso_total ?? 0) || 0).toFixed(2)} KG | Precio/KG ${formatearMonedaCOP(parseFloat(pollos.precioUnitario) || 0)} | Total ${formatearMonedaCOP(parseFloat(pollos.total) || 0)}</div>` : ''}
                         </div>
                     </td>
                 `;
@@ -1259,7 +1294,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     };
 
     if (btnHistorialProduccion) {
-        btnHistorialProduccion.addEventListener('click', () => {
+        btnHistorialProduccion.addEventListener('click', async () => {
+            await cargarProveedoresHistorial();
             cargarHistorialProduccion();
             modalHistorialProduccion.classList.add('show');
             document.body.style.overflow = 'hidden';
@@ -1275,6 +1311,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (btnCerrarHistorialBtn) btnCerrarHistorialBtn.addEventListener('click', cerrarHistorial);
     modalHistorialProduccion.addEventListener('click', (e) => { if (e.target === modalHistorialProduccion) cerrarHistorial(); });
     if (filtroTipoHistorial) filtroTipoHistorial.addEventListener('change', cargarHistorialProduccion);
+    if (filtroProveedorHistorial) filtroProveedorHistorial.addEventListener('change', cargarHistorialProduccion);
+    if (filtroFechaHistorial) filtroFechaHistorial.addEventListener('change', cargarHistorialProduccion);
+    if (btnLimpiarFiltrosHistorial) btnLimpiarFiltrosHistorial.addEventListener('click', () => {
+        if (filtroTipoHistorial) filtroTipoHistorial.value = 'todos';
+        if (filtroProveedorHistorial) filtroProveedorHistorial.value = '';
+        if (filtroFechaHistorial) filtroFechaHistorial.value = '';
+        cargarHistorialProduccion();
+    });
     // ===== EDICIÓN DESDE HISTORIAL =====
     const modalEditarProduccion = document.getElementById('modalEditarProduccion');
     const tbodyEditarProduccion = document.getElementById('tbodyEditarProduccion');

@@ -425,14 +425,28 @@
                 <button class="modal-close" id="cerrarModalHistorialProduccion" aria-label="Cerrar">&times;</button>
             </div>
             <div class="modal-form modal-historial-body">
-                <div class="historial-toolbar">
-                    <div class="form-group historial-filter">
-                        <label for="filtroTipoHistorial">Filtrar por tipo</label>
+                <div class="historial-toolbar" style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:flex-end;">
+                    <div class="form-group historial-filter" style="min-width:160px;">
+                        <label for="filtroTipoHistorial">Tipo</label>
                         <select id="filtroTipoHistorial" class="historial-select">
                             <option value="todos">Todos</option>
                             <option value="entrada">Entrada</option>
                             <option value="salida">Salida</option>
                         </select>
+                    </div>
+                    <div class="form-group historial-filter" style="min-width:200px;">
+                        <label for="filtroProveedorHistorial">Proveedor</label>
+                        <select id="filtroProveedorHistorial" class="historial-select">
+                            <option value="">Todos los proveedores</option>
+                        </select>
+                    </div>
+                    <div class="form-group historial-filter" style="min-width:170px;">
+                        <label for="filtroFechaHistorial">Fecha</label>
+                        <input type="date" id="filtroFechaHistorial" class="historial-select">
+                    </div>
+                    <div class="form-group historial-filter" style="min-width:auto;">
+                        <label>&nbsp;</label>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btnLimpiarFiltrosHistorial">Limpiar</button>
                     </div>
                 </div>
                 <div class="table-container historial-table-wrap">

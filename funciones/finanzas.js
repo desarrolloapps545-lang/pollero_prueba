@@ -106,6 +106,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             if (!errEnt && entradas) {
                 let pesoTotalEntrada = 0;
+                let pesoTotalPollos = 0;
                 let totalCompraPollo = 0;
                 entradas.forEach(ent => {
                     if (proveedor && ent.proveedor !== proveedor) return;
@@ -118,11 +119,21 @@ document.addEventListener('DOMContentLoaded', async () => {
                     if (typeof pollos === 'string') {
                         try { pollos = JSON.parse(pollos); } catch { pollos = {}; }
                     }
+                    // Peso total KG pollos (para marinado): clave pesoTotal en jsonb pollos
+                    if (Array.isArray(pollos)) {
+                        pollos.forEach(item => {
+                            const v = item?.pesoTotal ?? item?.pesototal ?? item?.peso_total;
+                            if (v !== undefined && v !== null && v !== '') pesoTotalPollos += parseFloat(v) || 0;
+                        });
+                    } else if (pollos && typeof pollos === 'object') {
+                        const v = pollos.pesoTotal ?? pollos.pesototal ?? pollos.peso_total;
+                        if (v !== undefined && v !== null && v !== '') pesoTotalPollos += parseFloat(v) || 0;
+                    }
                     totalCompraPollo += parseFloat(pollos?.total) || 0;
                 });
 
-                // marinado = peso total × 500
-                const marinadoVal = (pesoTotalEntrada * 500).toFixed(2);
+                // marinado = peso total KG pollos x 500
+                const marinadoVal = (pesoTotalPollos * 500).toFixed(2);
                 gastoMarinado.dataset.value = marinadoVal;
                 gastoMarinado.value = formatearMonedaCO(marinadoVal);
 

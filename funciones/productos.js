@@ -229,6 +229,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                     const nombre = (typeof p === 'object' ? (p.nombre || p.valor || '') : p) || `Producto ${i+1}`;
                     const pesoVal = parseFloat(pesos[i]?.valor ?? pesos[i] ?? 0) || 0;
                     const bultoVal = parseFloat(bultosArr[i]?.valor ?? bultosArr[i] ?? 0) || 0;
+                    if (pesoVal <= 0 && bultoVal <= 0) return;
 
                     if (!porProveedor[proveedor][nombre]) porProveedor[proveedor][nombre] = { peso: 0, bultos: 0 };
                     porProveedor[proveedor][nombre].peso += pesoVal;
@@ -526,18 +527,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 
                 // Table row (desktop) - una fila por producto
                 productos.forEach((nombre, idx) => {
-                    const pesoKg = pesos[idx] !== null && pesos[idx] !== undefined
-                        ? `${parseFloat(pesos[idx]).toFixed(2)} KG`
-                        : '0.00 KG';
-                    const cantidad = cantidades[idx] !== null && cantidades[idx] !== undefined
-                        ? parseFloat(cantidades[idx]).toFixed(2)
-                        : '0';
-                    const bultos = bultosArr[idx] !== null && bultosArr[idx] !== undefined
-                        ? parseFloat(bultosArr[idx]).toFixed(2)
-                        : '0';
+                    const pesoNum = parseFloat(pesos[idx]) || 0;
+                    const cantidadNum = parseFloat(cantidades[idx]) || 0;
+                    const bultosNum = parseFloat(bultosArr[idx]) || 0;
+                    if (pesoNum <= 0 && bultosNum <= 0) return;
+
+                    const pesoKg = `${pesoNum.toFixed(2)} KG`;
+                    const cantidad = cantidadNum.toFixed(2);
+                    const bultos = bultosNum.toFixed(2);
                     const porcentaje = porcentajesArr[idx] !== null && porcentajesArr[idx] !== undefined
-                        ? parseFloat(porcentajesArr[idx]).toFixed(2)
-                        : '0';
+                        ? (parseFloat(porcentajesArr[idx]) || 0).toFixed(2)
+                        : '0.00';
 
                     const tr = document.createElement('tr');
                     const btnEditar = esAdmin ? `<button class="btn btn-secondary btn-sm btn-editar-peso" data-id="${item.id}" data-idx="${idx}">Editar</button>` : '';
@@ -566,6 +566,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                     pesosPorFila[`${item.id}-${idx}`] = parseFloat(pesos[idx] || 0);
                 });
             });
+
+            const hayFilas = tbodyInventario && tbodyInventario.querySelector('tr');
+            if (!hayFilas) {
+                if (inventarioVacio) inventarioVacio.style.display = 'block';
+                if (pesoTotalInventarioEl) pesoTotalInventarioEl.textContent = '0.00 KG';
+                return;
+            }
 
             // Actualizar totales iniciales (usa el cache ya cargado)
             actualizarPesoTotalYPorcTotal();

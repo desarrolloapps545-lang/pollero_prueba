@@ -205,6 +205,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const peso = parseFloat(fila.peso) || 0;
                 const bulto = parseFloat(fila.bultos) || 0;
                 const porcentaje = parseFloat(fila.porcentaje) || 0;
+                if (peso <= 0 && bulto <= 0) return;
                 const producto = fila.producto;
                 const precio = parseFloat(preciosGuardados[producto]) || 0;
                 const valor = peso * precio;
@@ -244,7 +245,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
 
         actualizarResumen(totalPesoAcum, totalBultosAcum, totalValorAcum);
-        kardexVacio.style.display = datos.length === 0 ? 'block' : 'none';
+        const sinFilas = !kardexBody.querySelector('tr');
+        kardexVacio.style.display = sinFilas ? 'block' : 'none';
+        if (sinFilas) kardexVacio.innerHTML = '<p>No hay inventario con cantidad disponible para este proveedor en esta fecha</p>';
     }
 
     function actualizarResumen(peso, bultos, valor) {
