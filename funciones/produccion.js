@@ -335,7 +335,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const calc = () => {
             const precio = parseNumero(precioPollo.value);
             const peso = parseFloat(pesoTotalPollo.value) || 0;
-            const valor = precio * peso;
+            const valor = Math.round(precio * peso);
             formatearInput(precioPollo, precio);
             formatearInput(totalPollo, valor);
             calcResumen();
@@ -894,7 +894,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             precioUnitario: parseFloat(precioPollo.getAttribute('data-valor')) || 0,
             cantidad: parseFloat(cantPollo.value) || 0,
             pesoTotal: pesoTotalPollo,
-            total: parseFloat(totalPollo.getAttribute('data-valor')) || 0
+            total: Math.round(parseFloat(totalPollo.getAttribute('data-valor')) || 0)
         };
 
         const totalPeso = parseFloat(totalPesoProductos.value) || 0;
@@ -1345,18 +1345,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     function editCalcResumenEntrada() {
-        let sumaPesos = 0, sumaBultos = 0;
+        let sumaPeso = 0, sumaBultos = 0;
         PRODUCTOS.forEach(p => {
-            sumaPesos += parseFloat(document.getElementById(`editPeso_${p}`)?.value) || 0;
+            sumaPeso += parseFloat(document.getElementById(`editPeso_${p}`)?.value) || 0;
             sumaBultos += parseFloat(document.getElementById(`editBultos_${p}`)?.value) || 0;
         });
-        document.getElementById('editTotalPeso').value = sumaPesos.toFixed(2);
         const pesoPollo = parseFloat(document.getElementById('editPesoTotalPollo')?.value) || 0;
-        document.getElementById('editMerma').value = (pesoPollo - sumaPesos).toFixed(2);
+        document.getElementById('editTotalPeso').value = sumaPeso.toFixed(2);
+        document.getElementById('editMerma').value = (pesoPollo - sumaPeso).toFixed(2);
         document.getElementById('editTotalBultos').value = sumaBultos.toFixed(2);
         // total compra pollos
         const precio = parseNumeroCOP(document.getElementById('editPrecioPollo')?.value || '0');
-        const total = precio * pesoPollo;
+        const total = Math.round(precio * pesoPollo);
         const totalEl = document.getElementById('editTotalPollo');
         if (totalEl) { totalEl.value = formatearMonedaCOP(total); totalEl.dataset.valor = String(total); }
     }
@@ -1599,7 +1599,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                         precioUnitario: parseNumeroCOP(document.getElementById('editPrecioPollo').value),
                         pesoTotal: parseFloat(document.getElementById('editPesoTotalPollo').value) || 0,
                         cantidad: parseFloat(document.getElementById('editCantPollo').value) || 0,
-                        total: parseNumeroCOP(document.getElementById('editTotalPollo').value)
+                        total: Math.round(parseNumeroCOP(document.getElementById('editTotalPollo').value))
                     };
                     const totales = { total_peso_productos: totalPeso, total_bultos: totalBultos, merma };
 
